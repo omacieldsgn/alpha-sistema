@@ -5791,15 +5791,6 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
 .com-cta { display: inline-flex; align-items: center; gap: 8px; margin-top: auto; padding-top: var(--sp-3); font-size: .875rem; font-weight: 600; color: var(--ink); }
 .com-cta .seta { display: inline-block; transition: transform var(--dur) var(--ease); }
 .com-card:hover .com-cta .seta { transform: translateX(4px); }
-.com-selo {
-  position: absolute; top: var(--sp-5); right: var(--sp-5);
-  padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border);
-  background: var(--surface-2); color: var(--ink-muted);
-  font-size: .625rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
-}
-.com-card.is-breve .com-icone { background: var(--surface-2); color: var(--ink-subtle); }
-.com-card.is-breve .com-cta { color: var(--ink-muted); }
-.com-nota { margin-top: var(--sp-5); font-size: .8125rem; color: var(--ink-subtle); }
 
 .ct-layout { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .ct-form {
@@ -5830,6 +5821,22 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
   width: 100%; min-height: 44px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md);
   background: none; color: var(--ink); font-family: inherit; font-weight: 600; cursor: pointer;
 }
+/* Gerador de propostas — reaproveita a moldura do contrato e acrescenta só
+   o que a proposta tem de próprio: módulos por ambiente e parcelas. */
+.pp-ajuda { font-size: 0.75rem; color: var(--ink-muted); margin: 2px 0 0; line-height: 1.45; }
+.pp-ajuda.is-alerta { color: var(--status-atrasado); }
+.pp-modulos { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); }
+.pp-modulo {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: var(--sp-2);
+  border-left: 2px solid color-mix(in oklch, var(--accent) 60%, var(--border));
+  padding-left: var(--sp-3);
+}
+.pp-modulo-head { display: flex; gap: var(--sp-2); align-items: center; }
+.pp-modulo-head .pp-cod { flex: 0 0 68px; text-align: center; font-weight: 600; }
+.pp-spec + .pp-spec { margin-top: var(--sp-3); }
+.pp-parcela { display: flex; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
+.pp-parcela .pp-pct { flex: 0 0 84px; }
 .ct-add:hover { background: var(--ui-tint); }
 .ct-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ct-vazio { margin-bottom: var(--sp-3); font-size: .8125rem; color: var(--ink-subtle); }
@@ -6445,17 +6452,14 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
           <span class="com-cta">Abrir gerador <span class="seta" aria-hidden="true">→</span></span>
         </button>
 
-        <button type="button" class="com-card is-breve" onclick="abrirPropostasEmBreve()">
-          <span class="com-selo">Em breve</span>
+        <button type="button" class="com-card" onclick="switchView('proposta')">
           <span class="com-icone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18M4 4v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V4M12 15v3M8 21l4-3 4 3"/><path d="M8 11l3-3 2 2 3-3"/></svg></span>
           <span class="com-eyebrow">Apresentação ao cliente</span>
           <span class="com-titulo">Gerador de propostas comerciais</span>
-          <span class="com-desc">Proposta visual com ambientes, materiais e investimento, para apresentar antes do contrato.</span>
+          <span class="com-desc">Escolha um projeto e a proposta já vem com cliente, ambientes e valores preenchidos. Só o detalhamento dos módulos é digitado.</span>
           <span class="com-cta">Abrir gerador <span class="seta" aria-hidden="true">→</span></span>
         </button>
       </div>
-
-      <p class="com-nota">Em construção: gerador de propostas comerciais.</p>
     </section>
 
     <!-- =========================================================================
@@ -6553,6 +6557,101 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
         <button type="button" class="btn btn-primary" onclick="imprimirContrato()">Gerar PDF / Imprimir</button>
       </div>
     </section>
+
+    <!-- =========================================================================
+         VIEW: GERADOR DE PROPOSTAS COMERCIAIS
+         ========================================================================= -->
+    <section class="view" id="view-proposta">
+      <header class="page-header">
+        <div>
+          <div class="eyebrow t-micro">Comercial</div>
+          <h1 class="t-hero">Gerador de propostas</h1>
+          <p class="lede">Escolha o projeto e o que já está cadastrado entra sozinho. Só o detalhamento dos módulos é seu.</p>
+        </div>
+        <div>
+          <button type="button" class="btn btn-secondary" onclick="abrirPropostasSalvas()">Propostas salvas</button>
+        </div>
+      </header>
+
+      <div class="ct-layout">
+        <form class="ct-form" id="pp-form" onsubmit="return false" autocomplete="off" aria-label="Dados da proposta">
+          <section class="card ct-secao">
+            <h2 class="ct-secao-titulo"><span class="num">1</span>Projeto</h2>
+            <div class="ct-campos">
+              <div class="ct-campo">
+                <label class="field-label" for="pp-projeto">Puxar dados de um projeto</label>
+                <select class="input" id="pp-projeto" onchange="importarProjetoNaProposta(this.value)"></select>
+                <p class="pp-ajuda">Preenche cliente, ambientes, valores e parcelas. Escolha “Começar do zero” para um contato que ainda não é projeto.</p>
+              </div>
+              <div class="ct-campo">
+                <label class="field-label" for="pp-cliente">Cliente (como aparece na capa)</label>
+                <input class="input" id="pp-cliente" data-pp="cliente" placeholder="Ex: Ludmila e Felipe">
+              </div>
+              <div class="ct-duas">
+                <div class="ct-campo">
+                  <label class="field-label" for="pp-referencia">Referência</label>
+                  <input class="input" id="pp-referencia" data-pp="referencia">
+                </div>
+                <div class="ct-campo">
+                  <label class="field-label" for="pp-validade">Validade</label>
+                  <input class="input" id="pp-validade" data-pp="validade">
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card ct-secao">
+            <h2 class="ct-secao-titulo"><span class="num">2</span>Ambientes e módulos</h2>
+            <div id="pp-ambientes"></div>
+            <button type="button" class="ct-add" onclick="adicionarAmbienteProposta()">+ Ambiente</button>
+          </section>
+
+          <section class="card ct-secao">
+            <h2 class="ct-secao-titulo"><span class="num">3</span>Especificações gerais</h2>
+            <p class="pp-ajuda">Texto padrão da Alpha. Ajuste só o que mudar neste projeto.</p>
+            <div id="pp-specs"></div>
+          </section>
+
+          <section class="card ct-secao">
+            <h2 class="ct-secao-titulo"><span class="num">4</span>Pagamento</h2>
+            <div id="pp-parcelas"></div>
+            <button type="button" class="ct-add" onclick="adicionarParcelaProposta()">+ Parcela</button>
+            <p class="pp-ajuda" id="pp-parcelas-aviso"></p>
+          </section>
+        </form>
+
+        <div class="ct-preview-col">
+          <div class="ct-preview-stage">
+            <div class="ct-preview-bar">
+              <span class="ao-vivo">Pré-visualização</span>
+              <span id="pp-paginas">A4 paisagem</span>
+            </div>
+            <div class="ct-preview-fit" id="pp-preview-fit">
+              <div class="pp-preview" id="pp-preview"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ct-acoes">
+        <button type="button" class="btn btn-secondary" onclick="novaProposta()">Nova</button>
+        <button type="button" class="btn btn-secondary" onclick="enviarPropostaWhatsApp()">Enviar por WhatsApp</button>
+        <button type="button" class="btn btn-secondary" onclick="baixarPropostaHtml()">Baixar HTML</button>
+        <button type="button" class="btn btn-secondary" onclick="salvarProposta()" id="pp-btn-salvar">Salvar</button>
+        <button type="button" class="btn btn-primary" onclick="imprimirProposta()">Gerar PDF / Imprimir</button>
+      </div>
+    </section>
+
+    <!-- Modal: propostas salvas -->
+    <div class="modal-backdrop" id="pp-modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pp-modal-titulo">
+        <div class="modal-header">
+          <h3 id="pp-modal-titulo">Propostas salvas</h3>
+          <button type="button" class="modal-close" onclick="fecharPropostasSalvas()" aria-label="Fechar">×</button>
+        </div>
+        <div class="modal-body" id="pp-modal-lista"></div>
+      </div>
+    </div>
 
     <!-- =========================================================================
          VIEW: EQUIPE — Gestão de colaboradores (apenas gestor)
@@ -13421,6 +13520,11 @@ function switchView(name, opts = {}) {
     initContrato();
     // A view acabou de ficar visível; só agora a coluna do preview tem largura.
     requestAnimationFrame(_ctAjustarEscala);
+  } else if (name === 'proposta') {
+    document.querySelectorAll('.nav-item[data-view="comercial"], .more-item[data-view="comercial"], .bnav-more')
+      .forEach(b => b.setAttribute('aria-current', 'page'));
+    initProposta();
+    requestAnimationFrame(_ppAjustarEscala);
   } else if (name === 'equipe') {
     renderEquipe();
     carregarColaboradores().then(renderEquipe);
@@ -16075,10 +16179,768 @@ async function copiarResumoContrato() {
 }
 window.copiarResumoContrato = copiarResumoContrato;
 
-function abrirPropostasEmBreve() {
-  showToast('Gerador de propostas comerciais: em breve.');
+/* ============================================================================
+   GERADOR DE PROPOSTAS COMERCIAIS
+   Estrutura das 9 páginas replicada da proposta padrão da Alpha.
+   Cores vindas de alpha-design-tokens.md — inclusive a regra de contraste:
+   corpo em Grafite sobre claro, Areia sobre escuro, Tauari só como acento.
+   ============================================================================ */
+
+const PP_COR = {
+  grafite: '#211D19',
+  paper:   '#F5F1EA',
+  branco:  '#F7F4EE',
+  taupe:   '#6D6250',
+  tauari:  '#A9825A',
+  areia:   '#D9CDBA'
+};
+
+/* Páginas 2 e 9: institucional, não muda por cliente. */
+const PROPOSTA_FIXO = {
+  apresentacaoTitulo: 'Projeto, processo e precisão',
+  apresentacaoSubtitulo: 'ALPHA MÓVEIS E AMBIENTES PLANEJADOS',
+  apresentacaoParagrafos: [
+    'A Alpha Planejados é uma empresa com foco em projeto. Nossa atuação começa na leitura técnica do desenho arquitetônico e segue por uma cadeia produtiva organizada para transformar o planejado em um produto final fiel, funcional e bem executado.',
+    'A empresa é gerenciada por um Engenheiro de Produção, trazendo para a marcenaria uma visão orientada a processos, planejamento, controle de qualidade e melhoria contínua.'
+  ],
+  compromissoTitulo: 'Qualidade em cada etapa.',
+  compromisso: [
+    'Conferência de projeto e medição técnica',
+    'Plano de corte e usinagem controlada',
+    'Inspeção antes da expedição',
+    'Proteção para transporte e montagem',
+    'Regulagem e vistoria final com o cliente'
+  ],
+  fechamentoTitulo: 'Vamos tirar o projeto do papel?',
+  passos: [
+    { n: '01', titulo: 'Aprovação', texto: 'Condições comerciais e assinatura do contrato.' },
+    { n: '02', titulo: 'Medição técnica', texto: 'Validação das medidas contra o caderno de marcenaria.' },
+    { n: '03', titulo: 'Produção em fábrica', texto: 'Produção após medição e acompanhamento por etapas.' },
+    { n: '04', titulo: 'Instalação e entrega', texto: 'Montagem, vistoria final e início da garantia.' }
+  ]
+};
+
+const PROPOSTA_SPECS_PADRAO = [
+  { titulo: 'MDF', texto: 'Conforme indicação de cada módulo no detalhamento.' },
+  { titulo: 'FERRAGENS', texto: 'Dobradiças com amortecedor e corrediças invisíveis com amortecimento nos módulos indicados. Puxadores conforme especificação do projeto.' },
+  { titulo: 'VIDROS E ESPELHOS', texto: 'Conforme módulos indicados no detalhamento.' },
+  { titulo: 'ILUMINAÇÃO', texto: 'Fita LED nos módulos indicados. Prever local para driver e compatibilizar pontos elétricos.' },
+  { titulo: 'USINAGEM E ACABAMENTO', texto: 'Recortes, cavas, fundos falsos, passagens de fios e detalhes especiais executados conforme desenho técnico.' },
+  { titulo: 'CONFERÊNCIA TÉCNICA', texto: 'As medidas devem ser conferidas no local antes da execução. A produção será liberada após medição e compatibilização final.' }
+];
+
+const PROPOSTA_PARCELAS_PADRAO = [
+  { label: 'No fechamento do contrato', pct: 50 },
+  { label: 'No início da instalação', pct: 25 },
+  { label: 'Na entrega finalizada', pct: 25 }
+];
+
+/* Cabem 6 cards por página na grade 2×3; o resto vai para uma continuação. */
+const PP_MODULOS_POR_PAGINA = 6;
+
+function _propostaVazia() {
+  return {
+    id: null,
+    projeto_id: null,
+    cliente: '',
+    referencia: 'Projeto executivo / detalhamento',
+    validade: '15 dias corridos',
+    ambientes: [],
+    specs: PROPOSTA_SPECS_PADRAO.map(s => ({ ...s })),
+    parcelas: PROPOSTA_PARCELAS_PADRAO.map(p => ({ ...p }))
+  };
 }
-window.abrirPropostasEmBreve = abrirPropostasEmBreve;
+
+let propostaData = _propostaVazia();
+let _ppIniciado = false;
+
+function _ppTotal() {
+  return propostaData.ambientes.reduce((acc, a) => acc + (Number(a.valor) || 0), 0);
+}
+
+function _ppAmbientesLinha() {
+  return propostaData.ambientes.map(a => (a.nome || '').trim()).filter(Boolean).join(' · ');
+}
+
+function _ppEscopo() {
+  const n = propostaData.ambientes.length;
+  return n === 1 ? '1 ambiente' : `${n} ambientes`;
+}
+
+/* ---- Autofill a partir de um projeto já cadastrado -------------------------
+   É aqui que mora o ganho de tempo: cliente, ambientes, valores e parcelas
+   saem do que já está no Supabase. Só o detalhamento dos módulos é digitado. */
+function importarProjetoNaProposta(projetoId) {
+  if (!projetoId) {
+    const mantido = propostaData.id;
+    propostaData = _propostaVazia();
+    propostaData.id = mantido;
+    _ppRenderTudo();
+    return;
+  }
+
+  const p = projetos.find(x => x.id === projetoId);
+  if (!p) return;
+
+  propostaData.projeto_id = p.id;
+  propostaData.cliente = p.cliente || '';
+
+  // Ambiente do projeto guarda percentual, não valor: o rateio vem do total.
+  propostaData.ambientes = (p.ambientes || []).map(a => ({
+    nome: a.nome || '',
+    valor: Math.round(((Number(a.percentual) || 0) / 100) * (p.valor || 0)),
+    modulos: [{ codigo: 'M01', titulo: '', descricao: '' }]
+  }));
+
+  // Sem ambientes cadastrados a proposta ainda precisa de um bloco para editar.
+  if (propostaData.ambientes.length === 0) {
+    propostaData.ambientes = [{ nome: '', valor: p.valor || 0, modulos: [{ codigo: 'M01', titulo: '', descricao: '' }] }];
+  }
+
+  // Arredondar o rateio pode sobrar ou faltar alguns reais: joga a diferença
+  // no último ambiente para a composição fechar com o valor do projeto.
+  const diferenca = (p.valor || 0) - _ppTotal();
+  if (diferenca !== 0) {
+    const ultimo = propostaData.ambientes[propostaData.ambientes.length - 1];
+    ultimo.valor = (Number(ultimo.valor) || 0) + diferenca;
+  }
+
+  // O percentual no banco é calculado e vem com casas quebradas (49,1525…%).
+  // Proposta mostra percentual redondo, então arredonda e joga a sobra na
+  // última parcela — o valor exato de cada parcela quem define é o contrato.
+  const parcelas = (p.entradas || []).filter(e => Number(e.percentual) > 0);
+  if (parcelas.length > 0) {
+    propostaData.parcelas = parcelas.map(e => ({
+      label: e.descricao || 'Parcela',
+      pct: Math.round(Number(e.percentual) || 0)
+    }));
+    const soma = propostaData.parcelas.reduce((acc, x) => acc + x.pct, 0);
+    if (soma !== 100) {
+      const ultima = propostaData.parcelas[propostaData.parcelas.length - 1];
+      ultima.pct = Math.max(0, ultima.pct + (100 - soma));
+    }
+  }
+
+  _ppRenderTudo();
+  showToast(`Dados de ${p.codigo} carregados.`);
+}
+window.importarProjetoNaProposta = importarProjetoNaProposta;
+
+function _ppPopularProjetos() {
+  const sel = document.getElementById('pp-projeto');
+  if (!sel) return;
+  const disponiveis = projetosVivos()
+    .slice()
+    .sort((a, b) => (a.codigo || '').localeCompare(b.codigo || ''));
+  sel.innerHTML = `<option value="">Começar do zero</option>` + disponiveis
+    .map(p => `<option value="${_esc(p.id)}" ${propostaData.projeto_id === p.id ? 'selected' : ''}>${_esc(p.codigo)} · ${_esc(p.cliente)}</option>`)
+    .join('');
+}
+
+/* ---- Formulário ------------------------------------------------------------ */
+function _ppRenderAmbientes() {
+  const lista = document.getElementById('pp-ambientes');
+  if (!lista) return;
+  lista.innerHTML = propostaData.ambientes.map((a, i) => `
+    <div class="ct-ambiente">
+      <div class="ct-ambiente-head">
+        <span>Ambiente ${i + 1}</span>
+        <button type="button" class="ct-remover" onclick="removerAmbienteProposta(${i})" aria-label="Remover ambiente ${i + 1}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="ct-duas">
+        <div class="ct-campo">
+          <label class="field-label" for="pp-amb-n-${i}">Nome</label>
+          <input class="input" id="pp-amb-n-${i}" data-pp-amb="${i}" data-pp-ambfield="nome" value="${_esc(a.nome)}" placeholder="Ex: Sala / Varanda">
+        </div>
+        <div class="ct-campo">
+          <label class="field-label" for="pp-amb-v-${i}">Valor (R$)</label>
+          <input class="input" id="pp-amb-v-${i}" type="number" min="0" step="1" inputmode="numeric" data-pp-amb="${i}" data-pp-ambfield="valor" value="${Number(a.valor) || 0}">
+        </div>
+      </div>
+      <div class="pp-modulos">
+        ${a.modulos.map((m, j) => `
+          <div class="pp-modulo">
+            <div class="pp-modulo-head">
+              <input class="input pp-cod" data-pp-amb="${i}" data-pp-mod="${j}" data-pp-modfield="codigo" value="${_esc(m.codigo)}" aria-label="Código do módulo">
+              <input class="input" data-pp-amb="${i}" data-pp-mod="${j}" data-pp-modfield="titulo" value="${_esc(m.titulo)}" placeholder="Título do módulo" aria-label="Título do módulo">
+              <button type="button" class="ct-remover" onclick="removerModuloProposta(${i},${j})" aria-label="Remover módulo">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>
+            <textarea class="input" rows="2" data-pp-amb="${i}" data-pp-mod="${j}" data-pp-modfield="descricao" placeholder="Materiais, espessuras, ferragens, observações…" aria-label="Descrição do módulo">${_esc(m.descricao)}</textarea>
+          </div>`).join('')}
+      </div>
+      <button type="button" class="ct-add" onclick="adicionarModuloProposta(${i})">+ Módulo</button>
+    </div>`).join('') || '<p class="ct-vazio">Nenhum ambiente. Escolha um projeto acima ou adicione um.</p>';
+}
+
+function adicionarAmbienteProposta() {
+  propostaData.ambientes.push({ nome: '', valor: 0, modulos: [{ codigo: 'M01', titulo: '', descricao: '' }] });
+  _ppRenderAmbientes();
+  renderPropostaPreview();
+  document.getElementById(`pp-amb-n-${propostaData.ambientes.length - 1}`)?.focus();
+}
+window.adicionarAmbienteProposta = adicionarAmbienteProposta;
+
+function removerAmbienteProposta(i) {
+  propostaData.ambientes.splice(i, 1);
+  _ppRenderAmbientes();
+  renderPropostaPreview();
+}
+window.removerAmbienteProposta = removerAmbienteProposta;
+
+function adicionarModuloProposta(i) {
+  const mods = propostaData.ambientes[i].modulos;
+  // Numera seguindo o maior código existente, para não repetir depois de remover.
+  const maior = mods.reduce((max, m) => Math.max(max, parseInt(String(m.codigo).replace(/\D/g, ''), 10) || 0), 0);
+  mods.push({ codigo: `M${String(maior + 1).padStart(2, '0')}`, titulo: '', descricao: '' });
+  _ppRenderAmbientes();
+  renderPropostaPreview();
+}
+window.adicionarModuloProposta = adicionarModuloProposta;
+
+function removerModuloProposta(i, j) {
+  propostaData.ambientes[i].modulos.splice(j, 1);
+  _ppRenderAmbientes();
+  renderPropostaPreview();
+}
+window.removerModuloProposta = removerModuloProposta;
+
+function _ppRenderSpecs() {
+  const lista = document.getElementById('pp-specs');
+  if (!lista) return;
+  lista.innerHTML = propostaData.specs.map((s, i) => `
+    <div class="ct-campo pp-spec">
+      <label class="field-label" for="pp-spec-${i}">${_esc(s.titulo)}</label>
+      <textarea class="input" id="pp-spec-${i}" rows="2" data-pp-spec="${i}">${_esc(s.texto)}</textarea>
+    </div>`).join('');
+}
+
+function _ppRenderParcelas() {
+  const lista = document.getElementById('pp-parcelas');
+  if (!lista) return;
+  lista.innerHTML = propostaData.parcelas.map((p, i) => `
+    <div class="pp-parcela">
+      <input class="input" data-pp-parc="${i}" data-pp-parcfield="label" value="${_esc(p.label)}" aria-label="Descrição da parcela ${i + 1}">
+      <input class="input pp-pct" type="number" min="0" max="100" step="1" inputmode="numeric" data-pp-parc="${i}" data-pp-parcfield="pct" value="${Number(p.pct) || 0}" aria-label="Percentual da parcela ${i + 1}">
+      <button type="button" class="ct-remover" onclick="removerParcelaProposta(${i})" aria-label="Remover parcela ${i + 1}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>`).join('');
+  _ppAvisoParcelas();
+}
+
+/* Somar 100% é o erro mais fácil de cometer aqui, então o aviso é explícito. */
+function _ppAvisoParcelas() {
+  const el = document.getElementById('pp-parcelas-aviso');
+  if (!el) return;
+  const soma = propostaData.parcelas.reduce((acc, p) => acc + (Number(p.pct) || 0), 0);
+  if (soma === 100) {
+    el.textContent = 'Soma 100%.';
+    el.classList.remove('is-alerta');
+  } else {
+    el.textContent = `As parcelas somam ${soma}% — faltam ${100 - soma}% para fechar o total.`;
+    el.classList.add('is-alerta');
+  }
+}
+
+function adicionarParcelaProposta() {
+  propostaData.parcelas.push({ label: '', pct: 0 });
+  _ppRenderParcelas();
+  renderPropostaPreview();
+}
+window.adicionarParcelaProposta = adicionarParcelaProposta;
+
+function removerParcelaProposta(i) {
+  propostaData.parcelas.splice(i, 1);
+  _ppRenderParcelas();
+  renderPropostaPreview();
+}
+window.removerParcelaProposta = removerParcelaProposta;
+
+function _ppRenderTudo() {
+  const form = document.getElementById('pp-form');
+  if (form) form.querySelectorAll('[data-pp]').forEach(el => { el.value = propostaData[el.dataset.pp] ?? ''; });
+  _ppPopularProjetos();
+  _ppRenderAmbientes();
+  _ppRenderSpecs();
+  _ppRenderParcelas();
+  renderPropostaPreview();
+}
+
+/* ---- Documento: 9 páginas A4 paisagem -------------------------------------- */
+const PROPOSTA_FONTES = 'https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap';
+
+function _cssProposta() {
+  return `
+.pp-slide {
+  width: 297mm; height: 210mm;
+  box-sizing: border-box;
+  position: relative;
+  overflow: hidden;
+  padding: 16mm 18mm 14mm;
+  display: flex; flex-direction: column;
+  font-family: 'Archivo', system-ui, -apple-system, sans-serif;
+  font-size: 9pt; line-height: 1.5;
+  color: ${PP_COR.grafite};
+  background: ${PP_COR.paper};
+  border-top: 1.2mm solid ${PP_COR.tauari};
+}
+.pp-slide * { box-sizing: border-box; }
+.pp-slide.is-escuro { background: ${PP_COR.grafite}; color: ${PP_COR.areia}; }
+
+.pp-eyebrow {
+  font-size: 6.5pt; font-weight: 700; letter-spacing: .14em;
+  text-transform: uppercase; color: ${PP_COR.tauari}; margin: 0 0 4mm;
+}
+.pp-titulo { font-size: 22pt; font-weight: 700; line-height: 1.15; margin: 0; letter-spacing: -.01em; }
+.pp-slide.is-escuro .pp-titulo { color: ${PP_COR.branco}; }
+.pp-regua { width: 24mm; height: 0.8mm; background: ${PP_COR.tauari}; margin: 4mm 0 0; border: 0; }
+
+.pp-corpo { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.pp-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+.pp-grid2-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; align-items: center; }
+
+.pp-card {
+  background: #FFFFFF; border: 0.3mm solid rgba(33,29,25,.12);
+  border-radius: 3mm; padding: 5mm 6mm; min-height: 32mm;
+}
+.pp-card-titulo { font-size: 7pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: ${PP_COR.tauari}; margin: 0 0 3mm; }
+.pp-card p { margin: 0; font-size: 8.5pt; line-height: 1.55; }
+
+.pp-modcard { display: flex; gap: 5mm; }
+.pp-modcod { font-size: 7pt; font-weight: 700; color: ${PP_COR.tauari}; letter-spacing: .08em; flex: 0 0 9mm; padding-top: .4mm; }
+.pp-modtitulo { font-size: 8.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 2.5mm; }
+
+.pp-bloco-taupe { background: ${PP_COR.taupe}; color: ${PP_COR.branco}; border-radius: 4mm; padding: 9mm 10mm; }
+.pp-bloco-taupe .pp-card-titulo { color: ${PP_COR.areia}; }
+
+.pp-lista { list-style: none; margin: 6mm 0 0; padding: 0; }
+.pp-lista li { display: flex; align-items: flex-start; gap: 4mm; margin-bottom: 4mm; font-size: 8.5pt; }
+.pp-lista li::before { content: ''; flex: 0 0 2mm; height: 2mm; border-radius: 50%; background: ${PP_COR.tauari}; margin-top: 1.6mm; }
+
+/* Capa */
+.pp-capa-sub { font-size: 9pt; font-weight: 700; color: ${PP_COR.branco}; margin: 0 0 14mm; }
+.pp-capa-nome { font-size: 40pt; font-weight: 700; line-height: 1.08; letter-spacing: -.02em; color: ${PP_COR.branco}; margin: 0; }
+.pp-capa-amb { font-size: 9.5pt; margin: 7mm 0 0; color: ${PP_COR.areia}; }
+.pp-capa-barra { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6mm; background: ${PP_COR.taupe}; border-radius: 4mm; padding: 7mm 8mm; }
+.pp-capa-barra dt { font-size: 6.5pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: ${PP_COR.areia}; margin: 0 0 2.5mm; }
+.pp-capa-barra dd { margin: 0; font-size: 8.5pt; color: ${PP_COR.branco}; }
+
+/* Investimento */
+.pp-valorao { font-size: 32pt; font-weight: 700; color: ${PP_COR.branco}; letter-spacing: -.02em; margin: 3mm 0 0; }
+.pp-pgto { margin-top: auto; }
+.pp-pgto-linha { display: flex; justify-content: space-between; gap: 6mm; font-size: 8.5pt; padding: 2.5mm 0; }
+.pp-pgto-linha .pct { color: ${PP_COR.tauari}; font-weight: 700; }
+.pp-comp-linha { display: flex; justify-content: space-between; gap: 6mm; font-size: 8.5pt; padding: 3mm 0; }
+.pp-comp-linha .v { font-weight: 700; }
+.pp-comp-total { display: flex; justify-content: space-between; gap: 6mm; border-top: 0.4mm solid ${PP_COR.tauari}; margin-top: 4mm; padding-top: 4mm; }
+.pp-comp-total .r { font-size: 7pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: ${PP_COR.areia}; }
+.pp-comp-total .v { font-size: 13pt; font-weight: 700; color: ${PP_COR.branco}; }
+
+/* Fechamento */
+.pp-contato p { margin: 0 0 1.5mm; font-size: 8.5pt; }
+.pp-passo { background: ${PP_COR.taupe}; border-radius: 3mm; padding: 6mm; }
+.pp-passo .n { font-size: 11pt; font-weight: 700; color: ${PP_COR.tauari}; }
+.pp-passo .t { font-size: 8.5pt; font-weight: 700; color: ${PP_COR.branco}; margin-left: 4mm; }
+.pp-passo p { margin: 3mm 0 0; font-size: 8pt; color: ${PP_COR.areia}; }
+
+.pp-rodape {
+  position: absolute; left: 18mm; right: 18mm; bottom: 8mm;
+  display: flex; justify-content: space-between;
+  font-size: 6.5pt; letter-spacing: .12em; text-transform: uppercase;
+  color: rgba(33,29,25,.45);
+}
+.pp-slide.is-escuro .pp-rodape { color: rgba(217,205,186,.5); }
+
+@media screen { .pp-slide + .pp-slide { margin-top: 6mm; } }
+@media print {
+  .pp-slide { margin: 0 !important; break-after: page; page-break-after: always; }
+  .pp-slide:last-child { break-after: auto; page-break-after: auto; }
+}`;
+}
+
+function _ppRodape(num, total) {
+  const cliente = (propostaData.cliente || '').trim() || 'Proposta';
+  return `<div class="pp-rodape"><span>Alpha Planejados | ${_esc(cliente)}</span><span>${String(num).padStart(2, '0')} / ${String(total).padStart(2, '0')}</span></div>`;
+}
+
+/* Monta o miolo de cada página; a numeração e o rodapé entram depois, quando
+   já se sabe o total (ambientes com muitos módulos geram continuação). */
+function _ppPaginas() {
+  const p = [];
+  const total = _ppTotal();
+  const cliente = (propostaData.cliente || '').trim() || 'Cliente';
+
+  // 01 — Capa
+  p.push({ escuro: true, html: `
+    <div class="pp-corpo">
+      <p class="pp-eyebrow">Proposta comercial</p>
+      <p class="pp-capa-sub">Marcenaria planejada</p>
+      <h1 class="pp-capa-nome">${_esc(cliente)}</h1>
+      <p class="pp-capa-amb">${_esc(_ppAmbientesLinha())}</p>
+    </div>
+    <dl class="pp-capa-barra">
+      <div><dt>Cliente</dt><dd>${_esc(cliente)}</dd></div>
+      <div><dt>Escopo</dt><dd>${_esc(_ppEscopo())}</dd></div>
+      <div><dt>Referência</dt><dd>${_esc(propostaData.referencia)}</dd></div>
+      <div><dt>Validade</dt><dd>${_esc(propostaData.validade)}</dd></div>
+    </dl>` });
+
+  // 02 — Apresentação
+  p.push({ escuro: false, html: `
+    <p class="pp-eyebrow">Apresentação</p>
+    <h2 class="pp-titulo">${_esc(PROPOSTA_FIXO.apresentacaoTitulo)}</h2>
+    <hr class="pp-regua">
+    <div class="pp-corpo">
+      <div class="pp-grid2-col">
+        <div>
+          <p style="font-weight:700;margin:0 0 4mm;">${_esc(PROPOSTA_FIXO.apresentacaoSubtitulo)}</p>
+          ${PROPOSTA_FIXO.apresentacaoParagrafos.map(t => `<p style="margin:0 0 5mm;">${_esc(t)}</p>`).join('')}
+        </div>
+        <div class="pp-bloco-taupe">
+          <p class="pp-card-titulo">Nosso compromisso</p>
+          <p class="pp-titulo" style="color:${PP_COR.branco};font-size:17pt;">${_esc(PROPOSTA_FIXO.compromissoTitulo)}</p>
+          <ul class="pp-lista">${PROPOSTA_FIXO.compromisso.map(t => `<li>${_esc(t)}</li>`).join('')}</ul>
+        </div>
+      </div>
+    </div>` });
+
+  // 03 — Especificações gerais
+  p.push({ escuro: false, html: `
+    <p class="pp-eyebrow">Materiais e processo</p>
+    <h2 class="pp-titulo">Especificações gerais</h2>
+    <hr class="pp-regua">
+    <div class="pp-corpo">
+      <div class="pp-grid2">
+        ${propostaData.specs.map(s => `
+          <div class="pp-card">
+            <p class="pp-card-titulo">${_esc(s.titulo)}</p>
+            <p>${_esc(s.texto)}</p>
+          </div>`).join('')}
+      </div>
+    </div>` });
+
+  // 04..N — Detalhamento por ambiente, quebrando em continuação quando passa de 6
+  propostaData.ambientes.forEach(amb => {
+    const nome = (amb.nome || '').trim() || 'Ambiente';
+    const mods = amb.modulos.filter(m => (m.titulo || '').trim() || (m.descricao || '').trim());
+    const blocos = [];
+    for (let i = 0; i < Math.max(1, mods.length); i += PP_MODULOS_POR_PAGINA) {
+      blocos.push(mods.slice(i, i + PP_MODULOS_POR_PAGINA));
+    }
+    blocos.forEach((bloco, idx) => {
+      p.push({ escuro: false, html: `
+        <p class="pp-eyebrow">${_esc(nome)}</p>
+        <h2 class="pp-titulo">Detalhamento técnico · ${_esc(nome)}${blocos.length > 1 ? ` (${idx + 1}/${blocos.length})` : ''}</h2>
+        <hr class="pp-regua">
+        <div class="pp-corpo">
+          <div class="pp-grid2">
+            ${bloco.map(m => `
+              <div class="pp-card pp-modcard">
+                <span class="pp-modcod">${_esc(m.codigo)}</span>
+                <div>
+                  <p class="pp-modtitulo">${_esc(m.titulo)}</p>
+                  <p>${_esc(m.descricao)}</p>
+                </div>
+              </div>`).join('') || '<div class="pp-card"><p>Detalhamento a definir.</p></div>'}
+          </div>
+        </div>` });
+    });
+  });
+
+  // N+1 — Investimento e condições
+  p.push({ escuro: true, html: `
+    <p class="pp-eyebrow">Investimento e condições</p>
+    <h2 class="pp-titulo">Investimento total dos ambientes</h2>
+    <div class="pp-corpo">
+      <div class="pp-grid2-col">
+        <div style="align-self:stretch;display:flex;flex-direction:column;">
+          <p class="pp-card-titulo" style="color:${PP_COR.areia};">Investimento total do projeto</p>
+          <p class="pp-valorao">${_ctMoeda(total)}</p>
+          <div class="pp-pgto">
+            <p class="pp-card-titulo" style="color:${PP_COR.branco};">Forma de pagamento</p>
+            ${propostaData.parcelas.map(x => `
+              <div class="pp-pgto-linha"><span>${_esc(x.label)}</span><span class="pct">${Number(x.pct) || 0}%</span></div>`).join('')}
+          </div>
+        </div>
+        <div class="pp-bloco-taupe">
+          <p class="pp-card-titulo">Composição</p>
+          <div style="margin-top:5mm;">
+            ${propostaData.ambientes.map(a => `
+              <div class="pp-comp-linha"><span>${_esc(a.nome)}</span><span class="v">${_ctMoeda(Number(a.valor) || 0)}</span></div>`).join('')}
+          </div>
+          <div class="pp-comp-total"><span class="r">Total</span><span class="v">${_ctMoeda(total)}</span></div>
+        </div>
+      </div>
+    </div>` });
+
+  // N+2 — Fechamento
+  p.push({ escuro: true, html: `
+    <div class="pp-corpo">
+      <div class="pp-grid2-col">
+        <div>
+          <h2 class="pp-titulo" style="font-size:26pt;">${_esc(PROPOSTA_FIXO.fechamentoTitulo)}</h2>
+          <p class="pp-eyebrow" style="margin:10mm 0 4mm;">Fale com a gente</p>
+          <div class="pp-contato">
+            <p>${_esc(CONTRATADA.razaoSocial)}</p>
+            <p>${_esc(CONTRATADA.endereco)}</p>
+            <p>${_esc(CONTRATADA.telefones)}</p>
+            <p>CNPJ ${_esc(CONTRATADA.cnpj)}</p>
+          </div>
+        </div>
+        <div class="pp-grid2">
+          ${PROPOSTA_FIXO.passos.map(s => `
+            <div class="pp-passo">
+              <span class="n">${s.n}</span><span class="t">${_esc(s.titulo)}</span>
+              <p>${_esc(s.texto)}</p>
+            </div>`).join('')}
+        </div>
+      </div>
+    </div>` });
+
+  return p;
+}
+
+function _slidesPropostaHtml() {
+  const paginas = _ppPaginas();
+  return paginas.map((pg, i) =>
+    `<section class="pp-slide${pg.escuro ? ' is-escuro' : ''}">${pg.html}${_ppRodape(i + 1, paginas.length)}</section>`
+  ).join('');
+}
+
+function _htmlPropostaCompleta({ autoImprimir = false } = {}) {
+  return `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>${_esc(_ppNomeArquivo())}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="${PROPOSTA_FONTES}" rel="stylesheet">
+<style>
+@page { size: A4 landscape; margin: 0; }
+html, body { margin: 0; padding: 0; }
+@media screen {
+  body { background: #E9E6E0; padding: 24px; display: flex; flex-direction: column; align-items: center; }
+  .pp-slide { box-shadow: 0 12px 40px rgba(33,29,25,.18); }
+}
+${_cssProposta()}
+</style>
+</head>
+<body>
+${_slidesPropostaHtml()}
+${autoImprimir ? `<script>
+  window.addEventListener('load', function () {
+    (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () {
+      setTimeout(function () { window.focus(); window.print(); }, 250);
+    });
+  });
+<\/script>` : ''}
+</body>
+</html>`;
+}
+
+/* ---- Preview --------------------------------------------------------------- */
+function renderPropostaPreview() {
+  const alvo = document.getElementById('pp-preview');
+  if (!alvo) return;
+  alvo.innerHTML = _slidesPropostaHtml();
+  _ppAvisoParcelas();
+  _ppAjustarEscala();
+}
+
+function _ppAjustarEscala() {
+  const fit = document.getElementById('pp-preview-fit');
+  const preview = document.getElementById('pp-preview');
+  if (!fit || !preview || !fit.clientWidth) return;
+  const larguraA4 = preview.offsetWidth;              // 297mm ≈ 1123px
+  const escala = Math.min(1, fit.clientWidth / larguraA4);
+  const altura = preview.offsetHeight;
+  preview.style.transform = `scale(${escala})`;
+  preview.style.marginBottom = `${-(altura * (1 - escala))}px`;
+  const n = preview.querySelectorAll('.pp-slide').length;
+  const info = document.getElementById('pp-paginas');
+  if (info) info.textContent = `A4 paisagem · ${n} ${n === 1 ? 'página' : 'páginas'}`;
+}
+
+function initProposta() {
+  if (!_ppIniciado) {
+    _ppIniciado = true;
+
+    // O CSS do documento é um só, usado no preview e no arquivo exportado:
+    // assim o que aparece na tela não pode divergir do PDF.
+    const estilo = document.createElement('style');
+    estilo.id = 'pp-doc-css';
+    estilo.textContent = _cssProposta() + '\n.pp-preview { width: 297mm; transform-origin: top left; }';
+    document.head.appendChild(estilo);
+
+    document.getElementById('pp-form').addEventListener('input', e => {
+      const d = e.target.dataset;
+      if (d.pp) propostaData[d.pp] = e.target.value;
+      else if (d.ppSpec) propostaData.specs[+d.ppSpec].texto = e.target.value;
+      else if (d.ppParc) propostaData.parcelas[+d.ppParc][d.ppParcfield] = d.ppParcfield === 'pct' ? Number(e.target.value) : e.target.value;
+      else if (d.ppMod) propostaData.ambientes[+d.ppAmb].modulos[+d.ppMod][d.ppModfield] = e.target.value;
+      else if (d.ppAmb) propostaData.ambientes[+d.ppAmb][d.ppAmbfield] = d.ppAmbfield === 'valor' ? Number(e.target.value) : e.target.value;
+      else return;
+      renderPropostaPreview();
+    });
+
+    if (window.ResizeObserver) new ResizeObserver(() => _ppAjustarEscala()).observe(document.getElementById('pp-preview-fit'));
+    window.addEventListener('resize', _ppAjustarEscala);
+  }
+  _ppRenderTudo();
+  if (document.fonts) document.fonts.ready.then(_ppAjustarEscala);
+}
+window.initProposta = initProposta;
+
+/* ---- Ações ----------------------------------------------------------------- */
+function _ppNomeArquivo() {
+  const cliente = (propostaData.cliente || 'Cliente').trim();
+  return `PROPOSTA - ${cliente} - ALPHA PLANEJADOS`;
+}
+
+function imprimirProposta() {
+  const w = window.open('', '_blank');
+  if (!w) { showToast('O navegador bloqueou a nova janela. Libere pop-ups para este site.'); return; }
+  w.document.open();
+  w.document.write(_htmlPropostaCompleta({ autoImprimir: true }));
+  w.document.close();
+}
+window.imprimirProposta = imprimirProposta;
+
+function baixarPropostaHtml() {
+  const blob = new Blob([_htmlPropostaCompleta()], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${_ppNomeArquivo()}.html`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  showToast('Proposta baixada.');
+}
+window.baixarPropostaHtml = baixarPropostaHtml;
+
+function enviarPropostaWhatsApp() {
+  const linhas = [
+    `Proposta comercial · ${CONTRATADA.nomeFantasia}`,
+    `Cliente: ${(propostaData.cliente || '').trim() || 'não informado'}`,
+    `Escopo: ${_ppEscopo()}${_ppAmbientesLinha() ? ` — ${_ppAmbientesLinha()}` : ''}`,
+    `Investimento total: ${_ctMoeda(_ppTotal())}`,
+    `Pagamento: ${propostaData.parcelas.map(p => `${p.label} ${p.pct}%`).join(' · ')}`,
+    `Validade: ${propostaData.validade}`
+  ].join('\n');
+  window.open(`https://wa.me/?text=${encodeURIComponent(linhas)}`, '_blank', 'noopener');
+}
+window.enviarPropostaWhatsApp = enviarPropostaWhatsApp;
+
+function novaProposta() {
+  if (!confirm('Começar uma proposta nova? As alterações não salvas serão perdidas.')) return;
+  propostaData = _propostaVazia();
+  _ppRenderTudo();
+}
+window.novaProposta = novaProposta;
+
+/* ---- Persistência ---------------------------------------------------------- */
+async function salvarProposta() {
+  if (!supabase) { showToast('Supabase não configurado. Vá em Configuração.'); return; }
+  const cliente = (propostaData.cliente || '').trim();
+  if (!cliente) { showToast('Informe o cliente antes de salvar.'); return; }
+
+  const registro = {
+    projeto_id: propostaData.projeto_id,
+    cliente_nome: cliente,
+    valor_total: _ppTotal(),
+    dados: {
+      cliente,
+      referencia: propostaData.referencia,
+      validade: propostaData.validade,
+      ambientes: propostaData.ambientes,
+      specs: propostaData.specs,
+      parcelas: propostaData.parcelas
+    },
+    updated_at: new Date().toISOString()
+  };
+
+  const resposta = propostaData.id
+    ? await supabase.from('propostas').update(registro).eq('id', propostaData.id).select().single()
+    : await supabase.from('propostas').insert(registro).select().single();
+
+  if (resposta.error) { showToast('Erro ao salvar: ' + resposta.error.message); return; }
+  propostaData.id = resposta.data.id;
+  showToast('Proposta salva.');
+}
+window.salvarProposta = salvarProposta;
+
+async function abrirPropostasSalvas() {
+  const modal = document.getElementById('pp-modal');
+  const lista = document.getElementById('pp-modal-lista');
+  if (!modal || !lista) return;
+  modal.classList.add('open');
+  lista.innerHTML = '<p class="ct-vazio">Carregando…</p>';
+
+  if (!supabase) { lista.innerHTML = '<p class="ct-vazio">Supabase não configurado.</p>'; return; }
+  const { data, error } = await supabase
+    .from('propostas')
+    .select('id,cliente_nome,valor_total,created_at')
+    .order('created_at', { ascending: false });
+
+  if (error) { lista.innerHTML = `<p class="ct-vazio">Erro: ${_esc(error.message)}</p>`; return; }
+  if (!data || data.length === 0) { lista.innerHTML = '<p class="ct-vazio">Nenhuma proposta salva ainda.</p>'; return; }
+
+  lista.innerHTML = `<div class="modal-list">${data.map(x => `
+    <div class="modal-list-item">
+      <div class="titulo">${_esc(x.cliente_nome)}</div>
+      <div class="change">
+        <span>${_ctMoeda(Number(x.valor_total) || 0)}</span>
+        <span class="arrow">·</span>
+        <span>${fmtDataArquivamento(x.created_at)}</span>
+      </div>
+      <div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-3);">
+        <button type="button" class="btn btn-secondary" onclick="carregarProposta('${_esc(x.id)}')">Abrir</button>
+        <button type="button" class="btn btn-ghost btn-perigo" onclick="excluirProposta('${_esc(x.id)}')">Excluir</button>
+      </div>
+    </div>`).join('')}</div>`;
+}
+window.abrirPropostasSalvas = abrirPropostasSalvas;
+
+function fecharPropostasSalvas() {
+  document.getElementById('pp-modal')?.classList.remove('open');
+}
+window.fecharPropostasSalvas = fecharPropostasSalvas;
+
+async function carregarProposta(id) {
+  const { data, error } = await supabase.from('propostas').select('*').eq('id', id).single();
+  if (error) { showToast('Erro ao abrir: ' + error.message); return; }
+  const d = data.dados || {};
+  propostaData = {
+    id: data.id,
+    projeto_id: data.projeto_id,
+    cliente: d.cliente || data.cliente_nome || '',
+    referencia: d.referencia || '',
+    validade: d.validade || '',
+    ambientes: Array.isArray(d.ambientes) ? d.ambientes : [],
+    specs: Array.isArray(d.specs) && d.specs.length ? d.specs : PROPOSTA_SPECS_PADRAO.map(s => ({ ...s })),
+    parcelas: Array.isArray(d.parcelas) && d.parcelas.length ? d.parcelas : PROPOSTA_PARCELAS_PADRAO.map(p => ({ ...p }))
+  };
+  fecharPropostasSalvas();
+  _ppRenderTudo();
+  showToast('Proposta carregada.');
+}
+window.carregarProposta = carregarProposta;
+
+async function excluirProposta(id) {
+  if (!confirm('Excluir esta proposta? A ação não pode ser desfeita.')) return;
+  const { error } = await supabase.from('propostas').delete().eq('id', id);
+  if (error) { showToast('Erro ao excluir: ' + error.message); return; }
+  if (propostaData.id === id) propostaData.id = null;
+  showToast('Proposta excluída.');
+  abrirPropostasSalvas();
+}
+window.excluirProposta = excluirProposta;
 
 // CSS do documento injetado no app para o preview.
 (function injetarCssContrato() {
