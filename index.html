@@ -7814,10 +7814,19 @@ function fmtDate(iso) {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '');
 }
 
+/* Meia-noite local dos dois lados, e arredondamento em vez de teto: se algum
+   dia houver horário de verão, o intervalo vira 23h ou 25h e o teto erraria
+   o sinal das datas passadas. */
 function diasAte(iso) {
   const d = new Date(iso + 'T00:00:00');
-  const hoje = new Date('2026-07-27T00:00:00');
-  return Math.ceil((d - hoje) / (1000 * 60 * 60 * 24));
+  return Math.round((d - _startOfDay(new Date())) / (1000 * 60 * 60 * 24));
+}
+
+function rotuloPrazo(iso) {
+  const dias = diasAte(iso);
+  if (dias > 0) return `Prazo: ${fmtDate(iso)} · ${dias}d restantes`;
+  if (dias === 0) return `Prazo: hoje`;
+  return `ATRASADO ${Math.abs(dias)}d`;
 }
 
 /* ============================================================================
@@ -8109,8 +8118,7 @@ function renderDashboard() {
       `;
     } else {
       listaEl.innerHTML = vivos.map(p => {
-        const dias = diasAte(p.prazo);
-        const prazoStr = dias > 0 ? `Prazo: ${fmtDate(p.prazo)} · ${dias}d restantes` : `ATRASADO ${Math.abs(dias)}d`;
+        const prazoStr = rotuloPrazo(p.prazo);
         const statusMap = {
           'instalacao': { label: 'Instalação', color: 'var(--status-liberado)' },
           'ativo': { label: 'Pendente', color: 'var(--ink-subtle)' },
@@ -10691,12 +10699,11 @@ function renderProjetosLista() {
 
   container.innerHTML = lista.map(p => {
     const arquivado = projetoArquivado(p);
-    const dias = diasAte(p.prazo);
     // Num projeto arquivado o prazo já não diz nada — o que importa é quando saiu.
     const prazoStr = arquivado
       ? `Arquivado em ${fmtDataArquivamento(p.arquivado_em)}`
-      : (dias > 0 ? `Prazo: ${fmtDate(p.prazo)} · ${dias}d restantes` : `ATRASADO ${Math.abs(dias)}d`);
-    const prazoCls = !arquivado && dias < 0 ? 'atrasado' : '';
+      : rotuloPrazo(p.prazo);
+    const prazoCls = !arquivado && diasAte(p.prazo) < 0 ? 'atrasado' : '';
     const recPct = p.recebido && p.valor ? Math.round((p.recebido / p.valor) * 100) : 0;
     let statusLabel = p.status;
     let statusColor = 'var(--ink-subtle)';
