@@ -28,10 +28,27 @@ create index if not exists propostas_created_at_idx on public.propostas (created
 alter table public.propostas enable row level security;
 
 -- Mesmas politicas abertas das demais tabelas: o app e estatico e usa a chave anon.
+--
+-- Um bloco por politica, de proposito. Num unico `do $$` com quatro creates,
+-- o handler de excecao desfaz TUDO que o bloco fez: basta uma politica ja
+-- existir para as outras tres sumirem em silencio, e a tabela fica com RLS
+-- ligada e nenhuma politica — leitura devolve vazio e escrita e recusada.
 do $$ begin
   create policy "Permitir leitura publica" on public.propostas for select using (true);
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
   create policy "Permitir insercao publica" on public.propostas for insert with check (true);
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
   create policy "Permitir alteracao publica" on public.propostas for update using (true);
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
   create policy "Permitir exclusao publica" on public.propostas for delete using (true);
 exception when duplicate_object then null;
 end $$;
