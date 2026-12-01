@@ -503,6 +503,9 @@ p { text-wrap: pretty; }
   transition: transform var(--dur) var(--ease), background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
   white-space: nowrap;
 }
+/* O display acima vence o [hidden] da folha do navegador — sem isto, esconder
+   um .btn pelo atributo não surte efeito. */
+.btn[hidden] { display: none; }
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (hover: hover) {
   .btn:hover { transform: translateY(-1px); }
@@ -6115,6 +6118,11 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
           <button class="btn btn-primary" onclick="switchView('novo-projeto')">+ Novo projeto</button>
         </div>
       </header>
+      <div class="agenda-view-selector" id="projetos-filtro" style="width:fit-content;margin-bottom:var(--sp-4);">
+        <button class="agenda-view-btn active" data-filtro="andamento" onclick="setProjetosFiltro('andamento')">Em andamento</button>
+        <button class="agenda-view-btn" data-filtro="concluidos" onclick="setProjetosFiltro('concluidos')">Concluídos</button>
+        <button class="agenda-view-btn" data-filtro="arquivados" onclick="setProjetosFiltro('arquivados')">Arquivados</button>
+      </div>
       <div class="projetos-grid" id="projetos-grid">
         <!-- populado por JS -->
       </div>
@@ -6133,6 +6141,7 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
         <div class="detalhe-acoes">
           <button class="btn btn-primary" onclick="abrirRelatorioCliente()">Relatório para o cliente</button>
           <button class="btn btn-secondary" onclick="abrirModalEditarProjeto()">Editar projeto</button>
+          <button class="btn btn-secondary" id="detalhe-btn-arquivar" hidden></button>
           <button class="btn btn-ghost btn-perigo" onclick="excluirProjetoAtual()">Excluir projeto</button>
         </div>
       </header>
@@ -7984,7 +7993,9 @@ async function salvarProjetoNoBanco(projeto) {
 }
 
 function renderDashboard() {
-  const count = projetos.length;
+  // O painel é a operação do dia: projetos arquivados não entram em nada aqui.
+  const vivos = projetosVivos();
+  const count = vivos.length;
 
   // Atualiza lede do cabeçalho
   const ledeEl = document.getElementById('dashboard-lede');
@@ -8009,8 +8020,8 @@ function renderDashboard() {
   }
 
   // Calcula valores dinâmicos
-  const totalVal = projetos.reduce((acc, p) => acc + p.valor, 0);
-  const totalRecebido = projetos.reduce((acc, p) => acc + (p.recebido || 0), 0);
+  const totalVal = vivos.reduce((acc, p) => acc + p.valor, 0);
+  const totalRecebido = vivos.reduce((acc, p) => acc + (p.recebido || 0), 0);
 
   const mConsolidadaEl = document.getElementById('db-margem-consolidada');
   if (mConsolidadaEl) mConsolidadaEl.textContent = fmtBRL(totalRecebido);
@@ -8025,7 +8036,7 @@ function renderDashboard() {
 
   // Calcula etapas em execução
   let totalEtapas = 0;
-  projetos.forEach(p => {
+  vivos.forEach(p => {
     if (p.ambientes) {
       p.ambientes.forEach(amb => {
         if (amb.etapas) {
@@ -8053,7 +8064,7 @@ function renderDashboard() {
       `;
     } else {
       const alerts = [];
-      projetos.forEach(p => {
+      vivos.forEach(p => {
         if (p.progresso < 10) {
           alerts.push({
             bar: 'info',
@@ -8097,7 +8108,7 @@ function renderDashboard() {
         </div>
       `;
     } else {
-      listaEl.innerHTML = projetos.map(p => {
+      listaEl.innerHTML = vivos.map(p => {
         const dias = diasAte(p.prazo);
         const prazoStr = dias > 0 ? `Prazo: ${fmtDate(p.prazo)} · ${dias}d restantes` : `ATRASADO ${Math.abs(dias)}d`;
         const statusMap = {
@@ -8130,7 +8141,7 @@ function renderDashboard() {
 }
 
 function atualizarContadorProjetos() {
-  const count = projetos.length;
+  const count = projetosVivos().length;
   // Sidebar: número. Navbar inferior: só um ponto (não cabe número).
   const badge = document.getElementById('projetos-badge');
   if (badge) {
@@ -8505,6 +8516,23 @@ async function semearEtapasPadrao(projectId) {
   return data || [];
 }
 
+/* Arquivar é um campo próprio (arquivado_em), não um status: o status abaixo é
+   recalculado a cada carregamento e sobrescreveria qualquer valor manual. */
+function projetoArquivado(p) { return !!(p && p.arquivado_em); }
+
+/* Projetos que ainda contam para a operação do dia — painel, badge, chão de
+   fábrica e consolidado financeiro. */
+function projetosVivos() { return projetos.filter(p => !p.arquivado_em); }
+
+/* arquivado_em é timestamp completo — fmtDate() só aceita YYYY-MM-DD. Aqui o
+   ano entra, porque num arquivo histórico ele é a informação que importa. */
+function fmtDataArquivamento(iso) {
+  if (!iso) return '';
+  return new Date(iso)
+    .toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
+    .replace('.', '');
+}
+
 function atualizarProgressoEStatusLocal(p) {
   if (!p.tasks || p.tasks.length === 0) return;
   const tasks = p.tasks.sort((a, b) => a.order - b.order);
@@ -8628,6 +8656,7 @@ async function carregarProjetosDoBanco() {
         prazo: p.prazo || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
         progresso: p.progresso || 0,
         status: p.status || 'ativo',
+        arquivado_em: p.arquivado_em || null,
         ambientes: ambs.map(a => ({
           id: a.id,
           nome: a.nome,
@@ -10609,17 +10638,72 @@ function bindWizardInputs() {
   if (editCpf) editCpf.addEventListener('input', mascaraCPF);
 }
 
+/* Aba corrente da lista de projetos: andamento | concluidos | arquivados. */
+let projetosFiltro = 'andamento';
+
+const PROJETOS_FILTROS = {
+  andamento:  p => !projetoArquivado(p) && p.status !== 'concluido',
+  concluidos: p => !projetoArquivado(p) && p.status === 'concluido',
+  arquivados: p => projetoArquivado(p)
+};
+
+const PROJETOS_FILTRO_ROTULO = {
+  andamento: 'Em andamento',
+  concluidos: 'Concluídos',
+  arquivados: 'Arquivados'
+};
+
+const PROJETOS_FILTRO_VAZIO = {
+  andamento: 'Nenhum projeto em andamento. Os concluídos estão na aba ao lado.',
+  concluidos: 'Nenhum projeto concluído ainda. Ao concluir todas as etapas de um projeto ele aparece aqui, pronto para arquivar.',
+  arquivados: 'Nenhum projeto arquivado. Abra um projeto concluído e use "Arquivar projeto" para guardá-lo aqui.'
+};
+
+function setProjetosFiltro(filtro) {
+  if (!PROJETOS_FILTROS[filtro]) return;
+  projetosFiltro = filtro;
+  renderProjetosLista();
+}
+
 function renderProjetosLista() {
   const container = document.getElementById('projetos-grid');
   if (!container) return;
-  container.innerHTML = projetos.map(p => {
+
+  // Contadores nas abas — o gestor vê o volume antes de trocar de aba.
+  document.querySelectorAll('#projetos-filtro .agenda-view-btn').forEach(btn => {
+    const filtro = btn.dataset.filtro;
+    const n = projetos.filter(PROJETOS_FILTROS[filtro]).length;
+    const rotulo = PROJETOS_FILTRO_ROTULO[filtro];
+    btn.textContent = n > 0 ? `${rotulo} (${n})` : rotulo;
+    btn.classList.toggle('active', filtro === projetosFiltro);
+  });
+
+  const lista = projetos.filter(PROJETOS_FILTROS[projetosFiltro]);
+
+  if (lista.length === 0) {
+    container.innerHTML = `
+      <div style="grid-column:1/-1;padding:var(--sp-6);text-align:center;border:1px dashed var(--surface-2);border-radius:var(--border-radius);color:var(--ink-muted);font-size:0.875rem;">
+        ${PROJETOS_FILTRO_VAZIO[projetosFiltro]}
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = lista.map(p => {
+    const arquivado = projetoArquivado(p);
     const dias = diasAte(p.prazo);
-    const prazoStr = dias > 0 ? `Prazo: ${fmtDate(p.prazo)} · ${dias}d restantes` : `ATRASADO ${Math.abs(dias)}d`;
-    const prazoCls = dias < 0 ? 'atrasado' : '';
+    // Num projeto arquivado o prazo já não diz nada — o que importa é quando saiu.
+    const prazoStr = arquivado
+      ? `Arquivado em ${fmtDataArquivamento(p.arquivado_em)}`
+      : (dias > 0 ? `Prazo: ${fmtDate(p.prazo)} · ${dias}d restantes` : `ATRASADO ${Math.abs(dias)}d`);
+    const prazoCls = !arquivado && dias < 0 ? 'atrasado' : '';
     const recPct = p.recebido && p.valor ? Math.round((p.recebido / p.valor) * 100) : 0;
     let statusLabel = p.status;
     let statusColor = 'var(--ink-subtle)';
-    if (p.status === 'concluido') {
+    if (arquivado) {
+      statusLabel = 'Arquivado';
+      statusColor = 'var(--status-concluido)';
+    } else if (p.status === 'concluido') {
       statusLabel = 'Concluído';
       statusColor = 'var(--status-liberado)';
     } else if (p.status === 'producao') {
@@ -11507,7 +11591,7 @@ function escopoEhEmpresa() { return custosEscopo === ESCOPO_EMPRESA; }
 
 /* Projetos que entram no consolidado: tudo que não está concluído. */
 function projetosAtivosFinanceiro() {
-  return projetos.filter(p => p.status !== 'concluido');
+  return projetos.filter(p => p.status !== 'concluido' && !projetoArquivado(p));
 }
 
 /* Projeto ativo da aba — null quando o escopo é a empresa inteira. */
@@ -11884,7 +11968,7 @@ function renderCustosView() {
         <optgroup label="Por projeto">
           ${projetos.slice()
             .sort((a, b) => (a.codigo || '').localeCompare(b.codigo || ''))
-            .map(p => `<option value="${p.id}" ${custosEscopo === p.id ? 'selected' : ''}>${p.codigo} · ${p.cliente}</option>`)
+            .map(p => `<option value="${p.id}" ${custosEscopo === p.id ? 'selected' : ''}>${p.codigo} · ${p.cliente}${projetoArquivado(p) ? ' (arquivado)' : ''}</option>`)
             .join('')}
         </optgroup>`;
     }
@@ -12062,12 +12146,15 @@ function popularProjetosCompromissoLocal(selecionadoId) {
     sel.innerHTML = '<option value="">Nenhum projeto cadastrado</option>';
     return;
   }
+  // Não se agenda trabalho novo em projeto arquivado — mas se o compromisso
+  // que está sendo editado é de um, ele continua na lista para não se perder.
   const opts = projetos
     .slice()
+    .filter(p => !projetoArquivado(p) || p.id === selecionadoId)
     .sort((a, b) => (a.codigo || '').localeCompare(b.codigo || ''))
     .map(p => `<option value="${p.id}" ${p.id === selecionadoId ? 'selected' : ''}>${p.codigo} · ${p.cliente}</option>`)
     .join('');
-  sel.innerHTML = opts;
+  sel.innerHTML = opts || '<option value="">Nenhum projeto ativo</option>';
 }
 async function salvarCompromissoLocal() {
   const id = document.getElementById('mdcl-id').value;
@@ -12383,7 +12470,7 @@ function renderChao() {
   // 1.5) PAINEL DE STATUS — junta etapas de projeto + avulsas + compromissos.
   //      Contagens navegáveis: clicar filtra o Foco Agora.
   const todasEtapas = [
-    ...projetos.flatMap(p => (p.tasks || []).filter(t => t.is_applicable !== false).map(t => Object.assign({}, t, { _proj: p, _codigoProjeto: p.codigo }))),
+    ...projetosVivos().flatMap(p => (p.tasks || []).filter(t => t.is_applicable !== false).map(t => Object.assign({}, t, { _proj: p, _codigoProjeto: p.codigo }))),
     ...etapasAvulsas.map(t => Object.assign({}, t, { _proj: null, _codigoProjeto: '~' }))
   ];
   const hojeInicio = _startOfDay(new Date());
@@ -12421,10 +12508,10 @@ function renderChao() {
     const emAndamento = todasEtapas.filter(t => t.status === 'in_progress');
 
     // Sugestões: primeira pendente aplicável por projeto que ainda não começou.
-    const projetosSemAndamento = new Set(projetos.filter(p =>
+    const projetosSemAndamento = new Set(projetosVivos().filter(p =>
       !(p.tasks || []).some(t => t.status === 'in_progress' && t.is_applicable !== false)
     ).map(p => p.id));
-    const sugestoes = projetos
+    const sugestoes = projetosVivos()
       .filter(p => projetosSemAndamento.has(p.id))
       .map(p => {
         const t = (p.tasks || []).filter(x => x.status === 'pending' && x.is_applicable !== false)
@@ -12559,7 +12646,7 @@ function renderChao() {
   const showEmpty = document.getElementById('md-toggle-empty')?.checked || false;
 
   const etapasNomes = [...new Map(
-    projetos.flatMap(projeto => projeto.tasks || [])
+    projetosVivos().flatMap(projeto => projeto.tasks || [])
       .filter(task => task.name && task.is_applicable !== false)
       .sort((a, b) => a.order - b.order)
       .map(task => [task.order, task.name])
@@ -12572,7 +12659,7 @@ function renderChao() {
   }
 
   let etapasComContagem = etapasNomes.map((etapaNome, index) => {
-    const tarefasNaEtapa = projetos.flatMap(p => (p.tasks || [])
+    const tarefasNaEtapa = projetosVivos().flatMap(p => (p.tasks || [])
       .filter(task => task.name === etapaNome && task.is_applicable !== false && task.status !== 'completed' && task.status !== 'not_applicable')
       .map(task => ({ p, task })));
     return { etapaNome, index, tarefasNaEtapa };
@@ -13505,9 +13592,28 @@ function abrirProjeto(id) {
   projetoSelecionadoId = id;
 
   // Preenche cabeçalho da view de detalhe
-  document.getElementById('detalhe-eyebrow').textContent = p.codigo ? `Projeto · ${p.codigo}` : 'Projeto';
+  const baseEyebrow = p.codigo ? `Projeto · ${p.codigo}` : 'Projeto';
+  document.getElementById('detalhe-eyebrow').textContent =
+    projetoArquivado(p) ? `${baseEyebrow} · ARQUIVADO EM ${fmtDataArquivamento(p.arquivado_em)}` : baseEyebrow;
   document.getElementById('detalhe-nome').textContent = p.cliente;
   document.getElementById('detalhe-lede').textContent = `${p.endereco} · ${fmtBRL(p.valor)}`;
+
+  // Arquivar aparece só em projeto concluído; arquivado troca para desarquivar.
+  const btnArquivar = document.getElementById('detalhe-btn-arquivar');
+  if (btnArquivar) {
+    if (projetoArquivado(p)) {
+      btnArquivar.hidden = false;
+      btnArquivar.textContent = 'Desarquivar';
+      btnArquivar.onclick = desarquivarProjetoAtual;
+    } else if (p.status === 'concluido') {
+      btnArquivar.hidden = false;
+      btnArquivar.textContent = 'Arquivar projeto';
+      btnArquivar.onclick = arquivarProjetoAtual;
+    } else {
+      btnArquivar.hidden = true;
+      btnArquivar.onclick = null;
+    }
+  }
 
   // Preenche Dados do Cliente
   document.getElementById('detalhe-cli-tel').textContent = p.cliente_telefone || '—';
@@ -14074,6 +14180,58 @@ async function salvarEdicaoProjeto() {
     btn.disabled = false;
     btn.textContent = 'Salvar alterações';
   }
+}
+
+/* Arquivar tira o projeto da operação do dia sem apagar nada: ele continua
+   inteiro no banco e volta a aparecer na aba "Arquivados" da lista. */
+async function arquivarProjetoAtual() {
+  if (!projetoSelecionadoId) return;
+  const p = projetos.find(x => x.id === projetoSelecionadoId);
+  if (!p) return;
+
+  if (p.status !== 'concluido') {
+    showToast('Só é possível arquivar projetos concluídos.');
+    return;
+  }
+
+  if (!confirm(`Arquivar o projeto "${p.codigo} — ${p.cliente}"?\n\nEle sai do painel, do badge e do Chão de Fábrica, mas continua acessível na aba "Arquivados" e pode ser desarquivado a qualquer momento.`)) {
+    return;
+  }
+
+  const { error } = await supabase
+    .from('projetos')
+    .update({ arquivado_em: new Date().toISOString() })
+    .eq('id', p.id);
+
+  if (error) {
+    showToast('Erro ao arquivar: ' + error.message);
+    return;
+  }
+
+  showToast('Projeto arquivado.');
+  await carregarProjetosDoBanco();
+  projetosFiltro = 'arquivados';
+  switchView('projetos');
+}
+
+async function desarquivarProjetoAtual() {
+  if (!projetoSelecionadoId) return;
+  const p = projetos.find(x => x.id === projetoSelecionadoId);
+  if (!p) return;
+
+  const { error } = await supabase
+    .from('projetos')
+    .update({ arquivado_em: null })
+    .eq('id', p.id);
+
+  if (error) {
+    showToast('Erro ao desarquivar: ' + error.message);
+    return;
+  }
+
+  showToast('Projeto desarquivado.');
+  await carregarProjetosDoBanco();
+  abrirProjeto(p.id);
 }
 
 async function excluirProjetoAtual() {
