@@ -5847,12 +5847,26 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
 .ct-preview-bar .ao-vivo::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .ct-preview-fit { width: 100%; }
 .ct-preview-fit .doc-folha { box-shadow: 0 6px 24px rgb(0 0 0 / .10); }
+/* Barra de acoes — cola no rodape da janela enquanto o documento rola.
+   Antes era so o ultimo bloco da view, depois do preview: com quatro paginas
+   A4 (~3600px) na frente, exportar e encaminhar ficavam a quatro telas de
+   distancia e passavam por inexistentes. Sticky-bottom funciona aqui porque
+   a barra pode subir dentro da propria .view; ao chegar no fim da rolagem
+   ela assenta no lugar e nao cobre nada em definitivo. */
 .ct-acoes {
-  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2);
-  margin-top: var(--sp-5); padding: var(--sp-4);
-  background: var(--surface); border: 1px solid var(--card-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
+  position: sticky;
+  bottom: var(--sp-4);
+  z-index: 150;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-2);
+  margin-top: var(--sp-5); padding: var(--sp-3) var(--sp-4);
+  background: var(--glass);
+  backdrop-filter: saturate(180%) blur(10px);
+  -webkit-backdrop-filter: saturate(180%) blur(10px);
+  border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-md);
 }
 .ct-acoes .btn { min-height: 44px; }
+/* Rotulo curto so no telefone; no resto o longo. */
+.ct-acoes .rotulo-curto { display: none; }
 /* Abaixo de ~1320px a coluna do preview ficaria em escala < 0,6 (ilegível
    para revisar contrato); empilha e o preview ganha a largura toda. */
 @media (max-width: 1320px) {
@@ -5868,7 +5882,20 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
   .ct-form .input, .ct-form select, .ct-form textarea { font-size: 16px; }
   .ct-duas { grid-template-columns: 1fr; }
   .ct-preview-stage { padding: var(--sp-2); }
-  .ct-acoes .btn { flex: 1 1 calc(50% - var(--sp-2)); justify-content: center; }
+  /* Acima da ilha de navegacao, que e fixa no rodape (96px + safe-area). */
+  .ct-acoes {
+    bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    justify-content: stretch; padding: var(--sp-2);
+  }
+  /* Tres por linha: o contrato fecha em 2 linhas (3 + o primario inteiro) e a
+     proposta tambem (3 + 2), em vez das 3 linhas que 50% produziria. */
+  .ct-acoes .btn {
+    flex: 1 1 calc(33.333% - var(--sp-2)); min-width: 0;
+    justify-content: center; min-height: 42px;
+    padding-inline: var(--sp-1); font-size: .75rem;
+  }
+  .ct-acoes .rotulo-longo { display: none; }
+  .ct-acoes .rotulo-curto { display: inline; }
 }
 
 /* Movimento reduzido no modo colaborador */
@@ -6551,10 +6578,10 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
       </div>
 
       <div class="ct-acoes">
-        <button type="button" class="btn btn-secondary" onclick="copiarResumoContrato()">Copiar resumo</button>
-        <button type="button" class="btn btn-secondary" onclick="enviarContratoWhatsApp()">Enviar por WhatsApp</button>
-        <button type="button" class="btn btn-secondary" onclick="baixarContratoHtml()">Baixar HTML</button>
-        <button type="button" class="btn btn-primary" onclick="imprimirContrato()">Gerar PDF / Imprimir</button>
+        <button type="button" class="btn btn-secondary" onclick="copiarResumoContrato()"><span class="rotulo-longo">Copiar resumo</span><span class="rotulo-curto">Resumo</span></button>
+        <button type="button" class="btn btn-secondary" onclick="enviarContratoWhatsApp()"><span class="rotulo-longo">Enviar por WhatsApp</span><span class="rotulo-curto">WhatsApp</span></button>
+        <button type="button" class="btn btn-secondary" onclick="baixarContratoHtml()"><span class="rotulo-longo">Baixar HTML</span><span class="rotulo-curto">HTML</span></button>
+        <button type="button" class="btn btn-primary" onclick="imprimirContrato()"><span class="rotulo-longo">Gerar PDF / Imprimir</span><span class="rotulo-curto">Gerar PDF</span></button>
       </div>
     </section>
 
@@ -6635,10 +6662,10 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
 
       <div class="ct-acoes">
         <button type="button" class="btn btn-secondary" onclick="novaProposta()">Nova</button>
-        <button type="button" class="btn btn-secondary" onclick="enviarPropostaWhatsApp()">Enviar por WhatsApp</button>
-        <button type="button" class="btn btn-secondary" onclick="baixarPropostaHtml()">Baixar HTML</button>
+        <button type="button" class="btn btn-secondary" onclick="enviarPropostaWhatsApp()"><span class="rotulo-longo">Enviar por WhatsApp</span><span class="rotulo-curto">WhatsApp</span></button>
+        <button type="button" class="btn btn-secondary" onclick="baixarPropostaHtml()"><span class="rotulo-longo">Baixar HTML</span><span class="rotulo-curto">HTML</span></button>
         <button type="button" class="btn btn-secondary" onclick="salvarProposta()" id="pp-btn-salvar">Salvar</button>
-        <button type="button" class="btn btn-primary" onclick="imprimirProposta()">Gerar PDF / Imprimir</button>
+        <button type="button" class="btn btn-primary" onclick="imprimirProposta()"><span class="rotulo-longo">Gerar PDF / Imprimir</span><span class="rotulo-curto">Gerar PDF</span></button>
       </div>
     </section>
 
@@ -16124,12 +16151,26 @@ function initContrato() {
 window.initContrato = initContrato;
 
 /* ---- Ações ------------------------------------------------------------------ */
+/* Abre o documento pronto numa aba e manda imprimir. Vai por blob em vez de
+   document.write: o script de auto-impressão espera o evento 'load', e numa
+   janela escrita por document.write esse evento pode já ter passado antes de
+   o script existir — aí o diálogo de impressão simplesmente não aparecia.
+   Com uma URL de verdade a aba carrega normalmente, o que também é o caminho
+   que Safari do iPhone e Chrome do Android tratam melhor. */
+function _abrirParaImprimir(html) {
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  const w = window.open(url, '_blank');
+  if (!w) {
+    URL.revokeObjectURL(url);
+    showToast('O navegador bloqueou a nova aba. Libere pop-ups para este site ou use "Baixar HTML".');
+    return false;
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
+}
+
 function imprimirContrato() {
-  const w = window.open('', '_blank');
-  if (!w) { showToast('O navegador bloqueou a nova janela. Libere pop-ups para este site.'); return; }
-  w.document.open();
-  w.document.write(_htmlContratoCompleto({ autoImprimir: true }));
-  w.document.close();
+  _abrirParaImprimir(_htmlContratoCompleto({ autoImprimir: true }));
 }
 window.imprimirContrato = imprimirContrato;
 
@@ -16803,11 +16844,7 @@ function _ppNomeArquivo() {
 }
 
 function imprimirProposta() {
-  const w = window.open('', '_blank');
-  if (!w) { showToast('O navegador bloqueou a nova janela. Libere pop-ups para este site.'); return; }
-  w.document.open();
-  w.document.write(_htmlPropostaCompleta({ autoImprimir: true }));
-  w.document.close();
+  _abrirParaImprimir(_htmlPropostaCompleta({ autoImprimir: true }));
 }
 window.imprimirProposta = imprimirProposta;
 
