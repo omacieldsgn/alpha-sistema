@@ -22,6 +22,7 @@ module.exports = (req, res) => {
     start_url: valido ? `/?token=${token}#meu-dia` : '/',
     scope: '/',
     display: 'standalone',
+    orientation: 'portrait',
     background_color: '#191919',
     theme_color: '#191919',
     icons: ICONES

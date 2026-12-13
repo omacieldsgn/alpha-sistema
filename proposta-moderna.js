@@ -1,7 +1,7 @@
 /* ============================================================================
    PROPOSTA MODERNA · ALPHA PLANEJADOS
-   Gera a proposta comercial como UM arquivo HTML leve (≈40 KB), pronto para
-   enviar ao cliente por WhatsApp, e-mail ou link.
+   Gera a proposta comercial como UM arquivo HTML (≈0,9 MB com a capa animada
+   embutida), pronto para enviar ao cliente por link, WhatsApp ou e-mail.
 
    Uso no sistema (mesmo objeto do gerador atual):
      const html = htmlPropostaModerna(propostaData, {
@@ -158,7 +158,7 @@ function htmlPropostaModerna(dados, opcoes) {
 <meta name="description" content="${esc(`Proposta comercial de marcenaria planejada · ${ambLinha.join(', ')} · ${brl(total)}`)}">
 <meta property="og:title" content="${esc(titulo)}">
 <meta property="og:description" content="${esc(`${escopo} · válida por ${txt(d.validade) || '15 dias corridos'}`)}">
-${modo === 'url' ? `<meta property="og:image" content="${esc(midia)}og.jpg">` : ''}
+${o.imagemOg ? `<meta property="og:image" content="${esc(o.imagemOg)}">` : (modo === 'url' ? `<meta property="og:image" content="${esc(midia)}og.jpg">` : '')}
 <meta name="theme-color" content="#211D19">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,340;1,9..144,340&display=swap" rel="stylesheet">

@@ -2,8 +2,27 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Alpha · Sistema Interno</title>
+<script>
+/* Modo app: só quando o sistema é aberto pelo ícone da tela de início.
+   Trava o zoom (pinça e duplo toque) e encaixa a tela nas bordas do aparelho.
+   No navegador comum o zoom continua livre, por acessibilidade. */
+(function () {
+  var mm = function (q) { return window.matchMedia && window.matchMedia(q).matches; };
+  var app = mm('(display-mode: standalone)') || mm('(display-mode: fullscreen)') || window.navigator.standalone === true;
+  if (!app) return;
+  document.documentElement.classList.add('is-app');
+  var v = document.querySelector('meta[name=viewport]');
+  if (v) v.setAttribute('content', 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+  // O iPhone ignora o user-scalable em parte dos casos: bloqueia o gesto de pinça direto.
+  var bloquear = function (e) { e.preventDefault(); };
+  document.addEventListener('gesturestart', bloquear, { passive: false });
+  document.addEventListener('gesturechange', bloquear, { passive: false });
+  document.addEventListener('gestureend', bloquear, { passive: false });
+  document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+})();
+</script>
 
 <!-- Favicons -->
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
@@ -6462,6 +6481,27 @@ body.is-tv.tv-cursor-oculto, body.is-tv.tv-cursor-oculto * { cursor: none !impor
 /* Movimento reduzido no modo colaborador */
 @media (prefers-reduced-motion: reduce) {
   body.is-colaborador * { animation: none !important; transition: none !important; }
+}
+
+/* ---- Modo app (instalado na tela de início) -------------------------------
+   html.is-app vem do script no <head>. Sem zoom por duplo toque, sem o
+   "elástico" da página, altura real da tela e respeito ao entalhe/relógio
+   (a barra de status é translúcida, então o topo precisa da safe-area). */
+html.is-app { touch-action: manipulation; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+html.is-app body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+html.is-app .app { min-height: 100dvh; }
+/* Tablet / tela larga: o conteúdo todo desce abaixo do relógio. */
+@media (min-width: 721px) {
+  html.is-app .app { padding-top: env(safe-area-inset-top, 0px); }
+  html.is-app .sidebar {
+    top: calc(var(--sp-4) + env(safe-area-inset-top, 0px));
+    height: calc(100dvh - var(--sp-7) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+}
+/* Celular: a barra do topo (fixa) é quem ganha o espaço do relógio. */
+@media (max-width: 720px) {
+  html.is-app .topbar { padding-top: calc(var(--sp-2) + env(safe-area-inset-top, 0px)); }
+  html.is-app .colab-header { padding-top: calc(24px + env(safe-area-inset-top, 0px)); }
 }
 </style>
 <script src="proposta-moderna.js" defer></script>
@@ -19214,24 +19254,27 @@ function baixarPropostaHtml() {
 }
 window.baixarPropostaHtml = baixarPropostaHtml;
 
-/* No celular abre o compartilhamento com o arquivo anexado (WhatsApp, e-mail…).
-   Onde o navegador não compartilha arquivo (computador), baixa o HTML e abre o
-   WhatsApp com o resumo para anexar. */
+/* Envia o LINK da proposta, não o arquivo: o WhatsApp abre arquivo HTML numa
+   prévia que não roda a animação; o link abre no navegador do celular, onde a
+   capa animada funciona. O link é fixo na Vercel porque o sistema também roda
+   local (localhost) e o cliente precisa de um endereço que abra de qualquer lugar.
+   A página do link é gerada por api/proposta.js a partir do que está salvo. */
+const PROPOSTA_LINK_BASE = 'https://alpha-sistema-ochre.vercel.app/api/proposta?id=';
+
 async function enviarPropostaCliente() {
   const cliente = (propostaData.cliente || '').trim();
   if (!cliente) { showToast('Informe o cliente antes de enviar.'); return; }
-  const arquivo = new File([_ppHtmlCliente()], `${_ppNomeArquivo()}.html`, { type: 'text/html' });
-  if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
-    try {
-      await navigator.share({ files: [arquivo], title: `Proposta ${cliente} · ${CONTRATADA.nomeFantasia}` });
-      return;
-    } catch (e) {
-      if (e && e.name === 'AbortError') return;
-    }
+  // Salva antes de enviar: o link mostra exatamente o que está gravado.
+  if (!(await salvarProposta())) return;
+  const link = PROPOSTA_LINK_BASE + propostaData.id;
+  const texto = `Olá! Segue a proposta comercial da ${CONTRATADA.nomeFantasia} para ${cliente}:\n${link}`;
+  try { await navigator.clipboard.writeText(link); } catch (e) { /* sem permissão de cópia: segue */ }
+  if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+    try { await navigator.share({ title: `Proposta ${cliente} · ${CONTRATADA.nomeFantasia}`, text: texto }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
   }
-  baixarPropostaHtml();
-  enviarPropostaWhatsApp();
-  showToast('Proposta baixada. Anexe o arquivo na conversa do WhatsApp.');
+  window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+  showToast('Link da proposta copiado. Escolha o cliente no WhatsApp.');
 }
 window.enviarPropostaCliente = enviarPropostaCliente;
 
@@ -19303,6 +19346,7 @@ async function salvarProposta() {
   if (!resposta.data) { propostaData.id = null; showToast('A proposta não existe mais no banco. Salve de novo para criar uma nova.'); return; }
   propostaData.id = resposta.data.id;
   showToast(`Proposta de ${cliente} salva.`);
+  return true;
 }
 window.salvarProposta = salvarProposta;
 

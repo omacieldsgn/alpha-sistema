@@ -1,9 +1,15 @@
 {
+  "id": "/",
   "name": "Alpha Móveis Planejados",
   "short_name": "Alpha",
   "description": "Sistema interno de gestão — Alpha Móveis Planejados",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "display_override": [
+    "standalone"
+  ],
+  "orientation": "portrait",
   "background_color": "#191715",
   "theme_color": "#211D19",
   "icons": [
