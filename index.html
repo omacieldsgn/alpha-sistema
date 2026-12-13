@@ -5863,6 +5863,17 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
   backdrop-filter: saturate(180%) blur(10px);
   -webkit-backdrop-filter: saturate(180%) blur(10px);
   border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-md);
+  /* Sticky + backdrop-filter some de vez em quando no Chrome: a barra fica
+     grudada numa camada que o navegador para de repintar e os botões
+     desaparecem no meio da rolagem. Promover a barra à própria camada resolve,
+     e o isolate impede que o blur capture os irmãos empilhados. */
+  isolation: isolate;
+  transform: translateZ(0);
+}
+/* Sem suporte a backdrop-filter o fundo translúcido deixava os botões
+   ilegíveis sobre o contrato; nesse caso vai fundo sólido. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ct-acoes { background: var(--surface); }
 }
 .ct-acoes .btn { min-height: 44px; }
 /* Rotulo curto so no telefone; no resto o longo. */
@@ -5897,6 +5908,556 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
   .ct-acoes .rotulo-longo { display: none; }
   .ct-acoes .rotulo-curto { display: inline; }
 }
+
+/* Painel de exportação em PDF -------------------------------------------------
+   Três passos verticais com estado visível. O estado é um data-attribute no
+   <li>, então o JS troca uma palavra e o CSS cuida do resto. */
+/* Em tela baixa o modal inteiro rolava e os botões saíam de vista — o mesmo
+   sintoma que trouxe a pessoa aqui. Só o miolo rola; cabeçalho e rodapé ficam. */
+.modal.modal-exportar {
+  max-width: 520px;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.modal-exportar .modal-body { overflow-y: auto; flex: 1 1 auto; }
+.modal-exportar .modal-header, .modal-exportar .exp-footer { flex: 0 0 auto; }
+.modal-exportar .modal-header { align-items: flex-start; }
+.modal-exportar .modal-header > div:nth-child(2) { flex: 1 1 auto; min-width: 0; }
+.modal-exportar .modal-close { display: inline-flex; align-items: center; justify-content: center; }
+.exp-arquivo {
+  display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap;
+  padding: var(--sp-3); margin-bottom: var(--sp-4);
+  background: var(--surface-2); border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+}
+.exp-arquivo span { color: var(--ink-muted); }
+.exp-arquivo strong { font-weight: 600; word-break: break-word; }
+.exp-passos { list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; }
+.exp-passo { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.exp-passo > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.exp-passo strong { font-size: 0.9375rem; font-weight: 600; }
+.exp-passo .exp-detalhe { font-size: 0.8125rem; color: var(--ink-muted); }
+.exp-marca {
+  width: 20px; height: 20px; margin-top: 2px; flex: 0 0 auto;
+  border-radius: 50%; border: 2px solid var(--border);
+  position: relative;
+}
+/* Em espera: círculo vazio e texto apagado. */
+.exp-passo[data-estado="espera"] { opacity: .5; }
+/* Ativo: anel pulsando, para a espera não parecer travamento. */
+.exp-passo[data-estado="ativo"] .exp-marca {
+  border-color: var(--accent);
+  animation: exp-pulso 1.1s ease-in-out infinite;
+}
+@keyframes exp-pulso { 50% { box-shadow: 0 0 0 5px color-mix(in oklch, var(--accent) 22%, transparent); } }
+/* Concluído: preenchido com o tique. */
+.exp-passo[data-estado="ok"] .exp-marca { border-color: var(--accent); background: var(--accent); }
+.exp-passo[data-estado="ok"] .exp-marca::after {
+  content: ''; position: absolute; left: 5px; top: 1px;
+  width: 4px; height: 9px;
+  border: solid var(--surface); border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.exp-passo[data-estado="erro"] .exp-marca { border-color: var(--danger, #B3261E); background: var(--danger, #B3261E); }
+.exp-passo[data-estado="erro"] .exp-marca::after,
+.exp-passo[data-estado="erro"] .exp-marca::before {
+  content: ''; position: absolute; left: 7px; top: 3px;
+  width: 2px; height: 10px; background: var(--surface);
+}
+.exp-passo[data-estado="erro"] .exp-marca::after { transform: rotate(45deg); }
+.exp-passo[data-estado="erro"] .exp-marca::before { transform: rotate(-45deg); }
+.exp-alerta {
+  margin-top: var(--sp-4); padding: var(--sp-3);
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in oklch, var(--danger, #B3261E) 35%, transparent);
+  background: color-mix(in oklch, var(--danger, #B3261E) 8%, transparent);
+  font-size: 0.8125rem; line-height: 1.5;
+}
+.exp-footer { flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) {
+  .exp-passo[data-estado="ativo"] .exp-marca { animation: none; }
+}
+
+/* ============================================================================
+   MEU DIA (v2) — operação do dia
+   Mesma paleta do modo Chão de Fábrica (data-mode="chao"), só variáveis.
+   ========================================================================== */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.md2 { display: flex; flex-direction: column; gap: var(--sp-5); }
+/* hidden vence o display das classes abaixo — só nas áreas novas. */
+.md2 [hidden], .modal-agendamento [hidden], .tv [hidden] { display: none !important; }
+.md2 svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.md2-header {
+  display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap;
+  gap: var(--sp-4); padding-bottom: var(--sp-4); border-bottom: 1px solid var(--border);
+}
+.md2-header-left { min-width: 0; }
+.md2-header-left .t-micro { margin-bottom: var(--sp-1); }
+.md2-titulo {
+  font-family: var(--font-display); font-size: clamp(1.75rem, 2.6vw, 2.5rem);
+  font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; color: var(--ink);
+}
+.md2-sub { margin-top: 4px; font-size: 0.9375rem; color: var(--ink-muted); }
+.md2-header-right { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; justify-content: flex-end; }
+.md2-header-right .md-clock { font-size: 2rem; line-height: 1; }
+.md2-acoes { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.md2-acoes .btn { padding: 10px 16px; font-size: 0.875rem; font-weight: 600; white-space: nowrap; }
+.md2-btn-tv { display: inline-flex; align-items: center; gap: 8px; }
+.md2-btn-tv svg { width: 18px; height: 18px; }
+
+.md2-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: var(--sp-5); min-width: 0;
+}
+.md2-card-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); flex-wrap: wrap; }
+.md2-tag {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 0.75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted);
+}
+.md2-tag svg { width: 18px; height: 18px; color: var(--ink); }
+
+/* 1. Hoje */
+.md2-hoje { display: grid; grid-template-columns: 1fr 1fr minmax(240px, .8fr); gap: var(--sp-4); }
+.md2-hoje-card { display: flex; flex-direction: column; }
+.md2-hoje-lista { display: flex; flex-direction: column; gap: var(--sp-2); }
+.md2-hoje-item {
+  display: flex; align-items: center; gap: var(--sp-3); width: 100%; text-align: left;
+  padding: var(--sp-3); border-radius: var(--radius-md); background: var(--surface-2);
+  border: 1px solid transparent; transition: border-color 140ms var(--ease);
+}
+.md2-hoje-item:hover { border-color: var(--border-strong); }
+.md2-hoje-ico { width: 32px; height: 32px; flex: 0 0 auto; color: var(--ink); }
+.md2-hoje-txt { display: flex; flex-direction: column; min-width: 0; }
+.md2-hoje-nome { font-size: 1.125rem; font-weight: 700; color: var(--ink); line-height: 1.25; }
+.md2-hoje-amb { font-weight: 500; color: var(--ink-muted); }
+.md2-hoje-meta { font-size: 0.8125rem; color: var(--ink-muted); }
+.md2-hoje-vazio { color: var(--ink-muted); font-size: 0.9375rem; }
+.md2-hoje-prox { margin-top: var(--sp-2); font-size: 0.8125rem; color: var(--ink-subtle); text-align: left; }
+.md2-hoje-prox b { color: var(--ink); }
+.md2-hoje-prox:hover { color: var(--ink); }
+
+.md2-status { display: flex; flex-direction: column; gap: 2px; }
+.md2-status .md-status-item {
+  display: flex; align-items: center; gap: var(--sp-3); width: 100%;
+  padding: 8px var(--sp-2); border: 1px solid transparent; border-radius: var(--radius-md);
+  background: transparent; text-align: left; flex-direction: row; min-height: 0;
+}
+.md2-status .md-status-item:hover { background: var(--surface-2); border-color: var(--border); }
+.md2-status .md-status-item.is-active { background: var(--surface-2); border-color: var(--border-strong); }
+.md2-status .md-status-num { font-size: 1.5rem; min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; line-height: 1; }
+.md2-status .md-status-lbl { font-size: 0.875rem; letter-spacing: 0; text-transform: none; color: var(--ink-muted); }
+
+/* 2. Fluxo operacional */
+.md2-fluxo-lista {
+  list-style: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-2);
+}
+.md2-fase-li { position: relative; min-width: 0; }
+.md2-fase-li:not(:last-child)::after {
+  content: '›'; position: absolute; right: calc(-1 * var(--sp-2) / 2 - 4px); top: 50%; transform: translateY(-50%);
+  color: var(--ink-subtle); font-size: 1.25rem; pointer-events: none; z-index: 1;
+}
+.md2-fase {
+  width: 100%; height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  padding: var(--sp-3); border-radius: var(--radius-md); border: 1px solid var(--border);
+  background: var(--surface-2); text-align: left; transition: border-color 140ms var(--ease), opacity 140ms var(--ease);
+  opacity: .55;
+}
+.md2-fase.has-count { opacity: 1; }
+.md2-fase:hover { border-color: var(--border-strong); opacity: 1; }
+.md2-fase.is-active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); opacity: 1; }
+.md2-fase-topo { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.md2-fase-ico { width: 24px; height: 24px; color: var(--ink); }
+.md2-fase-num { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.md2-fase-nome { font-size: 0.875rem; font-weight: 600; color: var(--ink); }
+.md2-fase-quem { font-size: 0.75rem; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+/* 3. Agenda + lateral */
+.md2-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: var(--sp-4); align-items: start; }
+.md2-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.md2-mes { display: flex; align-items: center; gap: 4px; }
+.md2-mes-rotulo { min-width: 9.5em; text-align: center; font-weight: 600; font-size: 0.9375rem; padding: 6px 8px; border-radius: var(--radius-md); }
+.md2-mes-rotulo:hover { background: var(--surface-2); }
+.md2-icon-btn {
+  width: 34px; height: 34px; border-radius: var(--radius-md); border: 1px solid var(--border);
+  background: var(--surface-2); font-size: 1.125rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+}
+.md2-icon-btn:hover { border-color: var(--border-strong); }
+.md2-agenda-barra { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.md2-seg-compacto { margin-bottom: var(--sp-3); width: 100%; }
+.md2-seg-compacto .md-seg-btn { flex: 1; }
+.md2-aviso {
+  margin-bottom: var(--sp-3); padding: var(--sp-3); border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong); background: var(--surface-2);
+  font-size: 0.8125rem; line-height: 1.5; color: var(--ink-muted);
+}
+.md2-aviso strong { color: var(--ink); }
+.md2-aviso code { font-size: 0.75rem; padding: 1px 5px; border-radius: 4px; background: var(--surface); }
+
+.ag-lista { display: flex; flex-direction: column; gap: var(--sp-4); }
+.ag-grupo-titulo { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); margin-bottom: var(--sp-2); }
+.ag-grupo-ico { width: 18px; height: 18px; color: var(--ink); }
+.ag-cabecalho, .ag-linha {
+  display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 4.5rem;
+  align-items: center; gap: var(--sp-3);
+}
+.ag-cabecalho { padding: 0 var(--sp-3) 6px; font-size: 0.6875rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-subtle); }
+.ag-linha {
+  width: 100%; text-align: left; padding: 10px var(--sp-3); border-radius: var(--radius-md);
+  border: 1px solid transparent; border-top-color: var(--border); font-size: 0.9375rem;
+}
+.ag-linha:hover { background: var(--surface-2); border-color: var(--border-strong); }
+.ag-linha.is-hoje { background: var(--surface-2); border-color: var(--accent); }
+.ag-linha.is-passado { opacity: .5; }
+.ag-periodo { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ag-cliente { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-cliente small { margin-left: 6px; font-weight: 500; font-size: 0.75rem; color: var(--ink-subtle); }
+.ag-amb { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.ag-amb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-ico { width: 20px; height: 20px; flex: 0 0 auto; color: var(--ink-muted); }
+.ag-equipe { color: var(--ink-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-estado { text-align: right; font-size: 0.75rem; color: var(--ink-subtle); }
+.ag-badge-hoje { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 0.6875rem; letter-spacing: .04em; text-transform: uppercase; }
+.ag-grupo-vazio { padding: var(--sp-3); color: var(--ink-subtle); font-size: 0.875rem; border-top: 1px solid var(--border); }
+.ag-vazio { padding: var(--sp-5); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); text-align: center; color: var(--ink-muted); }
+.ag-vazio-acoes { display: flex; gap: var(--sp-2); justify-content: center; flex-wrap: wrap; margin-top: var(--sp-4); }
+
+/* 4. Em execução */
+.md2-exec-head { margin-bottom: var(--sp-3); }
+.md2-filtros-ativos { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-3); }
+.md2-filtro-chip {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+  background: var(--accent); color: var(--accent-ink); font-size: 0.8125rem; font-weight: 600;
+}
+.md2-pane-barra { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.md2-foco-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-3); }
+.md2-pane .chao-tools { flex-wrap: wrap; align-items: center; }
+
+.md2-projetos { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--sp-3); }
+.md2-proj {
+  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4);
+  border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface-2);
+  border-left: 3px solid var(--border-strong);
+}
+.md2-proj.is-late { border-left-color: var(--status-atrasado); }
+.md2-proj-topo { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
+.md2-proj-cod { font-size: 0.75rem; color: var(--ink-subtle); font-variant-numeric: tabular-nums; }
+.md2-proj-nome {
+  font-size: 1.0625rem; font-weight: 700; color: var(--ink); text-align: left; line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.md2-proj-nome:hover { text-decoration: underline; text-underline-offset: 3px; }
+.md2-proj-etapa { display: flex; align-items: baseline; gap: 8px; font-size: 0.875rem; color: var(--ink-muted); }
+.md2-proj-etapa b { color: var(--ink); font-weight: 600; }
+.md2-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; border: 1.5px solid var(--ink-subtle); transform: translateY(-1px); }
+.md2-dot.is-andamento { background: var(--accent); border-color: var(--accent); }
+.md2-barra { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.md2-barra span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.md2-proj-meta { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.md2-proj-meta .is-late { color: var(--status-atrasado); font-weight: 600; }
+.md2-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.md2-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--border-strong); font-size: 0.75rem; font-weight: 600; color: var(--ink-muted); white-space: nowrap;
+}
+.md2-chip-ico { width: 14px; height: 14px; }
+.md2-chip.is-fase { color: var(--ink); }
+.md2-chip.is-late { color: var(--status-atrasado); border-color: var(--status-atrasado); }
+.md2-chip.is-agenda { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.md2-proj-acoes { display: flex; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-2); }
+.md2-proj-acoes .btn { flex: 1; padding: 9px 12px; font-size: 0.8125rem; }
+.md2-proj-acoes .btn-ghost { flex: 0 0 auto; }
+.md2-mais { margin-top: var(--sp-2); width: 100%; }
+
+/* A agenda precisa de ~760px para período, cliente, ambiente e equipe caberem
+   sem cortar. Abaixo de 1600px de tela ela fica em largura total e a lateral
+   (compromissos + internas) vira uma faixa de dois cartões logo abaixo. */
+@media (max-width: 1600px) {
+  .md2-grid { grid-template-columns: 1fr; }
+  .md2-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; }
+}
+@media (max-width: 1200px) {
+  .md2-hoje { grid-template-columns: 1fr 1fr; }
+  .md2-atencao { grid-column: 1 / -1; }
+  .md2-status { flex-direction: row; flex-wrap: wrap; }
+  .md2-status .md-status-item { flex: 1 1 180px; }
+  .md2-grid { grid-template-columns: 1fr; }
+  .md2-fluxo-lista { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .md2-fase-li:nth-child(3)::after { display: none; }
+}
+@media (max-width: 720px) {
+  .md2 { gap: var(--sp-4); }
+  .md2-header { align-items: flex-start; }
+  .md2-header-right { width: 100%; justify-content: space-between; }
+  .md2-acoes { width: 100%; }
+  .md2-acoes .btn { flex: 1 1 calc(50% - var(--sp-2)); justify-content: center; }
+  .md2-hoje { grid-template-columns: 1fr; }
+  .md2-card { padding: var(--sp-4); }
+  /* Fluxo vira faixa rolável: seis fases não cabem lado a lado num telefone. */
+  .md2-fluxo-lista { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+  .md2-fase-li { flex: 0 0 42%; scroll-snap-align: start; }
+  .md2-fase-li:nth-child(3)::after { display: block; }
+  /* Agenda: cada linha vira um bloco de duas linhas. */
+  .ag-cabecalho { display: none; }
+  .ag-linha { grid-template-columns: auto 1fr auto; grid-template-areas: "periodo cliente estado" "amb amb equipe"; row-gap: 4px; }
+  .ag-periodo { grid-area: periodo; }
+  .ag-cliente { grid-area: cliente; }
+  .ag-estado { grid-area: estado; }
+  .ag-amb { grid-area: amb; }
+  .ag-equipe { grid-area: equipe; text-align: right; font-size: 0.8125rem; }
+  .md2-projetos, .md2-foco-grid { grid-template-columns: 1fr; }
+}
+
+/* Agenda flexível --------------------------------------------------------------- */
+.md2-direc-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--sp-2); }
+.md2-direc-lista > .md2-hoje-vazio { grid-column: 1 / -1; }
+.md2-direc-item {
+  display: flex; align-items: flex-start; gap: var(--sp-3); width: 100%; text-align: left;
+  padding: var(--sp-3); border-radius: var(--radius-md); background: var(--surface-2);
+  border: 1px solid transparent; border-left: 3px solid var(--border-strong);
+}
+.md2-direc-item:hover { border-color: var(--border-strong); }
+.md2-direc-item.is-alta { border-left-color: var(--accent); background: color-mix(in oklch, var(--accent) 10%, var(--surface-2)); }
+.md2-direc-ico { width: 24px; height: 24px; flex: 0 0 auto; margin-top: 2px; color: var(--ink); }
+.md2-direc-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.md2-direc-tit { font-weight: 700; color: var(--ink); line-height: 1.3; }
+.md2-direc-meta { font-size: 0.8125rem; color: var(--ink-muted); }
+.md2-direc-obs { font-size: 0.8125rem; color: var(--ink-subtle); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.md2-direc-selo { flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 0.6875rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.md2-hoje-item.is-alta { border-left: 3px solid var(--accent); }
+.ag-linha.is-alta { box-shadow: inset 3px 0 0 var(--accent); }
+.ag-periodo small { display: block; font-size: 0.75rem; font-weight: 600; color: var(--ink-subtle); }
+.ag-tres { display: grid; grid-template-columns: 1fr 1fr .8fr; gap: var(--sp-3); }
+.ag-duas > [hidden] + .ag-campo { grid-column: 1 / -1; }   /* sem ambiente, "Para quem" ocupa a linha */
+.ag-tipo .ag-tipo-opcao { flex: 1 1 calc(25% - var(--sp-2)); min-width: 110px; }
+.ag-tipo .ag-tipo-opcao span { padding: 10px 8px; font-size: 0.8125rem; }
+.ag-tipo-opcao.is-off { opacity: .4; cursor: not-allowed; }
+.ag-aviso-migracao { font-size: 0.8125rem; color: var(--ink-muted); padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); }
+.ag-aviso-migracao code { font-size: 0.75rem; }
+.ag-destaque { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface-2); font-size: 0.875rem; cursor: pointer; }
+.ag-destaque input { width: 18px; height: 18px; accent-color: var(--accent); flex: 0 0 auto; }
+@media (max-width: 520px) { .ag-tres { grid-template-columns: 1fr 1fr; } .ag-tres > :last-child { grid-column: 1 / -1; } }
+
+/* TV: faixa de direcionamentos e avisos do dia */
+.tv-hoje-wrap { display: flex; flex-direction: column; gap: 1em; min-height: 0; }
+.tv-direc {
+  background: rgb(33 29 25 / .72); border: 1px solid var(--tv-line); border-radius: .7em; padding: .8em 1em;
+}
+.tv-direc .tv-rotulo { margin-bottom: .5em; }
+.tv-direc-lista { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6em; }
+.tv-direc-item { display: flex; align-items: flex-start; gap: .7em; padding: .55em .8em; border-radius: .5em; background: var(--tv-surface-2); border-left: .2em solid var(--tv-line); }
+.tv-direc-item.is-alta { background: var(--tv-accent); color: var(--tv-accent-ink); border-left-color: var(--tv-accent-ink); }
+.tv-direc-ico { width: 1.7em; height: 1.7em; flex: 0 0 auto; color: var(--tv-accent); }
+.tv-direc-item.is-alta .tv-direc-ico { color: var(--tv-accent-ink); }
+.tv-direc-tit { font-size: 1.45em; font-weight: 800; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tv-direc-meta { font-size: 1.15em; color: var(--tv-muted); margin-top: .15em; }
+.tv-direc-item.is-alta .tv-direc-meta { color: var(--tv-accent-ink); opacity: .85; }
+.tv-direc-mais { align-self: center; font-size: 1.1em; font-weight: 700; color: var(--tv-subtle); padding: 0 .5em; }
+
+/* Modal de agendamento -------------------------------------------------------- */
+.modal.modal-agendamento { max-width: 560px; display: flex; flex-direction: column; overflow: hidden; }
+.modal-agendamento .modal-header { align-items: flex-start; }
+.modal-agendamento .modal-header > div:nth-child(2) { flex: 1 1 auto; min-width: 0; }
+.modal-agendamento .modal-close { display: inline-flex; align-items: center; justify-content: center; }
+.modal-agendamento .modal-body { overflow-y: auto; flex: 1 1 auto; }
+.ag-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.ag-campo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ag-duas { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.ag-tipo { border: 0; display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.ag-tipo legend { width: 100%; margin-bottom: 6px; }
+.ag-tipo-opcao { flex: 1 1 140px; cursor: pointer; }
+.ag-tipo-opcao input { position: absolute; opacity: 0; pointer-events: none; }
+.ag-tipo-opcao span {
+  display: block; text-align: center; padding: 12px; border-radius: var(--radius-md);
+  border: 1px solid var(--border); background: var(--surface-2); font-weight: 600;
+}
+.ag-tipo-opcao input:checked + span { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.ag-tipo-opcao input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ag-opcional { font-weight: 400; color: var(--ink-subtle); }
+.ag-erro { padding: var(--sp-3); border-radius: var(--radius-md); font-size: 0.8125rem; border: 1px solid color-mix(in oklch, var(--danger, #B3261E) 40%, transparent); background: color-mix(in oklch, var(--danger, #B3261E) 8%, transparent); }
+.ag-footer { flex: 0 0 auto; }
+.ag-footer .ag-excluir { margin-right: auto; color: var(--status-atrasado); }
+@media (max-width: 520px) { .ag-duas { grid-template-columns: 1fr; } }
+
+/* ============================================================================
+   MODO TV — tela do galpão
+   Paleta da marca (alpha-design-tokens.md): Grafite de base, Areia no texto,
+   Tauari como acento — o mesmo preto e dourado da arte da equipe. Texto sobre
+   Tauari sempre em Grafite (regra de contraste do documento).
+   Tamanho: 1em = ~1,05% da largura. 20px numa TV 1080p, 40px numa 4K.
+   ========================================================================== */
+body.is-tv { overflow: hidden; }
+body.is-tv.tv-cursor-oculto, body.is-tv.tv-cursor-oculto * { cursor: none !important; }
+.tv {
+  --tv-bg: #15120F;
+  --tv-surface: #211D19;
+  --tv-surface-2: #2A251F;
+  --tv-line: rgb(217 205 186 / .14);
+  --tv-ink: #F7F4EE;
+  --tv-muted: #D9CDBA;
+  --tv-subtle: rgb(217 205 186 / .62);
+  --tv-accent: #C9A574;
+  --tv-accent-2: #A9825A;
+  --tv-accent-ink: #211D19;
+  --tv-late: #E39A8C;
+  position: fixed; inset: 0; z-index: 900;
+  background: radial-gradient(120% 90% at 85% 0%, #2B241C 0%, var(--tv-bg) 55%);
+  color: var(--tv-ink);
+  font-family: var(--font-ui);
+  font-size: clamp(12px, 1.05vw, 44px);
+  line-height: 1.25;
+  overflow: hidden;
+}
+.tv[hidden] { display: none; }
+.tv svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tv-palco {
+  height: 100%; display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  gap: 1em; padding: 1.4em 1.8em 1em;
+  transition: transform 2s ease;
+}
+
+.tv-topo { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1.6em; padding-bottom: .9em; border-bottom: 1px solid var(--tv-line); }
+.tv .tv-marca .doc-logo { display: block; height: 3em; width: auto; }
+.tv .tv-marca .doc-logo .m { fill: var(--tv-accent); }
+.tv .tv-marca .doc-logo .w { fill: var(--tv-ink); }
+.tv-titulo { display: flex; align-items: baseline; gap: .9em; padding-left: 1.6em; border-left: 1px solid var(--tv-line); }
+.tv-titulo-1 { font-size: 1.9em; font-weight: 800; letter-spacing: -.01em; text-transform: uppercase; }
+.tv-titulo-mes { font-size: 1em; font-weight: 700; letter-spacing: .14em; color: var(--tv-accent-ink); background: var(--tv-accent); padding: .3em .8em; border-radius: .4em; }
+.tv-hora { display: flex; align-items: baseline; gap: .8em; }
+.tv-dia { font-size: 1.3em; color: var(--tv-muted); }
+.tv-relogio { font-size: 3.2em; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1; }
+
+.tv-rotulo {
+  display: flex; align-items: center; gap: .55em;
+  font-size: 1em; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--tv-accent);
+  margin-bottom: .6em;
+}
+.tv-rotulo-ico { width: 1.4em; height: 1.4em; }
+.tv-pag { margin-left: auto; font-size: 1em; letter-spacing: .08em; color: var(--tv-subtle); font-variant-numeric: tabular-nums; }
+
+.tv-hoje { display: grid; grid-template-columns: 1fr 1fr; gap: 1em; }
+.tv-hoje-card {
+  background: linear-gradient(180deg, var(--tv-surface-2), var(--tv-surface));
+  border: 1px solid var(--tv-line); border-top: .18em solid var(--tv-accent);
+  border-radius: .7em; padding: .9em 1.1em;
+}
+.tv-hoje-lista { display: flex; flex-direction: column; gap: .5em; }
+.tv-hoje-item { display: flex; align-items: center; gap: .8em; }
+.tv-hoje-ico { width: 2.4em; height: 2.4em; flex: 0 0 auto; color: var(--tv-accent); }
+.tv-hoje-nome { font-size: 1.7em; font-weight: 800; line-height: 1.1; }
+.tv-hoje-nome span { font-weight: 500; color: var(--tv-muted); }
+.tv-hoje-meta { font-size: 1.25em; color: var(--tv-muted); margin-top: .15em; }
+.tv-hoje-meta b { color: var(--tv-ink); font-weight: 700; }
+/* Vazio vira uma linha: "Nada hoje · Próximo: …" — sem ocupar a altura de um cartão cheio. */
+.tv-hoje-card.is-vazio { padding-top: .7em; padding-bottom: .7em; }
+.tv-hoje-card.is-vazio .tv-rotulo { margin-bottom: .3em; }
+.tv-hoje-vazio { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25em .8em; color: var(--tv-subtle); }
+.tv-hoje-vazio-1 { font-size: 1.35em; font-weight: 700; color: var(--tv-muted); }
+.tv-hoje-vazio-2 { font-size: 1.15em; }
+.tv-hoje-vazio b { color: var(--tv-ink); }
+
+.tv-meio { min-height: 0; display: flex; flex-direction: column; }
+.tv-meio > .tv-tabelas, .tv-meio > .tv-exec { flex: 1 1 auto; }
+.tv-tabelas { display: grid; grid-template-columns: 1fr 1fr; gap: 1em; height: 100%; min-height: 0; }
+.tv-tabela, .tv-exec {
+  min-height: 0; display: flex; flex-direction: column;
+  background: rgb(33 29 25 / .72); border: 1px solid var(--tv-line); border-radius: .7em; padding: .9em 1em;
+}
+.tv-cab, .tv-linha {
+  /* Larguras em % (não em em): cabeçalho e linhas têm letra de tamanhos
+     diferentes e precisam das mesmas colunas. */
+  display: grid; grid-template-columns: var(--tv-col-periodo, 19%) minmax(0, .8fr) minmax(0, 1.4fr) minmax(0, 1.2fr);
+  align-items: center; column-gap: 1.6%;
+}
+.tv-cab { padding: 0 1.4% .45em; font-size: 1em; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--tv-subtle); border-bottom: 1px solid var(--tv-line); }
+.tv-linhas { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+/* Linha base 28px em 1080p (piso de leitura a 4–6 m), multiplicada pela
+   escala que _tvAjustarEscala calcula para preencher a altura livre. */
+.tv-linha { padding: .55em 1.4%; font-size: calc(1.4em * var(--tv-escala, 1)); border-bottom: 1px solid var(--tv-line); }
+.tv-linha[hidden] { display: none; }
+.tv-linha.is-hoje { background: linear-gradient(90deg, rgb(201 165 116 / .26), rgb(201 165 116 / .06)); box-shadow: inset .22em 0 0 var(--tv-accent); border-radius: .3em; }
+.tv-periodo { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; display: flex; flex-direction: column; line-height: 1.1; }
+.tv-periodo small { font-size: .6em; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--tv-accent); }
+.tv-cliente { font-weight: 700; white-space: normal; overflow-wrap: anywhere; line-height: 1.12; }
+.tv-amb { display: inline-flex; align-items: center; gap: .5em; min-width: 0; }
+/* Projeto e equipe quebram linha em vez de cortar: na TV ninguém passa o mouse para ler o resto. */
+.tv-amb span, .tv-equipe { white-space: normal; overflow-wrap: anywhere; line-height: 1.12; }
+.tv-ico { width: 1.4em; height: 1.4em; flex: 0 0 auto; color: var(--tv-accent); }
+.tv-equipe { color: var(--tv-muted); }
+.tv-badge { justify-self: end; font-size: .7em; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; padding: .25em .6em; border-radius: 99em; background: var(--tv-accent); color: var(--tv-accent-ink); }
+.tv-vazio { padding: 1em .7em; color: var(--tv-subtle); font-size: 1.35em; }
+
+.tv-exec-grade {
+  position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: min-content; gap: .8em; align-content: start;
+}
+.tv-proj { font-size: calc(1em * var(--tv-escala, 1)); background: var(--tv-surface-2); border: 1px solid var(--tv-line); border-left: .2em solid var(--tv-accent-2); border-radius: .5em; padding: .75em .9em; display: flex; flex-direction: column; gap: .35em; }
+.tv-proj[hidden] { display: none; }
+.tv-proj.is-late { border-left-color: var(--tv-late); }
+.tv-proj-topo { display: flex; justify-content: space-between; gap: .6em; font-size: 1em; color: var(--tv-subtle); }
+.tv-proj-fase { display: inline-flex; align-items: center; gap: .4em; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tv-accent); }
+.tv-proj-ico { width: 1.3em; height: 1.3em; }
+.tv-proj.is-late .tv-proj-prazo { color: var(--tv-late); font-weight: 700; }
+.tv-proj-nome { font-size: 1.65em; font-weight: 800; line-height: 1.1; }
+.tv-proj-etapa { font-size: 1.2em; color: var(--tv-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-barra { height: .35em; border-radius: 99em; background: var(--tv-line); overflow: hidden; margin-top: .2em; }
+.tv-barra span { display: block; height: 100%; background: var(--tv-accent); }
+
+.tv-fluxo {
+  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1.2em;
+  background: rgb(33 29 25 / .72); border: 1px solid var(--tv-line); border-radius: .7em; padding: .7em 1em;
+}
+.tv-fluxo-rotulo { display: flex; align-items: center; gap: .5em; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--tv-accent); padding-right: 1.2em; border-right: 1px solid var(--tv-line); }
+.tv-fluxo-lista { list-style: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6em; }
+.tv-fase { position: relative; display: flex; align-items: center; gap: .55em; min-width: 0; opacity: .45; }
+.tv-fase.has-count { opacity: 1; }
+.tv-fase:not(:last-child)::after { content: '›'; position: absolute; right: -.55em; color: var(--tv-subtle); font-size: 1.4em; }
+/* Sem ícone no rodapé: o espaço vai para o nome da fase, que precisa caber inteiro. */
+.tv-fase-ico { display: none; }
+.tv-fase-txt { display: flex; flex-direction: column; min-width: 0; }
+.tv-fase-nome { font-weight: 700; font-size: 1.15em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-fase-quem { font-size: 1em; color: var(--tv-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-fase-num { margin-left: auto; margin-right: .6em; font-size: 1.9em; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+.tv-status { display: flex; align-items: center; gap: .6em; font-size: 1em; color: var(--tv-subtle); }
+.tv-status-dot { width: .6em; height: .6em; border-radius: 50%; background: #7FB77E; box-shadow: 0 0 0 .25em rgb(127 183 126 / .18); }
+.tv-status.is-offline { color: var(--tv-late); }
+.tv-status.is-offline .tv-status-dot { background: var(--tv-late); box-shadow: 0 0 0 .25em rgb(227 154 140 / .2); }
+/* Aviso da troca: o time sabe que a tela vai mudar e para onde. */
+.tv-seguir { margin-left: auto; display: inline-flex; align-items: center; gap: .7em; color: var(--tv-muted); font-weight: 600; }
+.tv-seguir[hidden] { display: none; }
+.tv-progresso { width: 9em; height: .3em; border-radius: 99em; background: var(--tv-line); overflow: hidden; }
+.tv-progresso span { display: block; height: 100%; width: 100%; background: var(--tv-accent); transform-origin: left center; animation: tv-progresso linear forwards; }
+@keyframes tv-progresso { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.tv-pontos { display: flex; gap: .4em; margin-left: auto; }
+.tv-seguir:not([hidden]) + .tv-pontos { margin-left: .3em; }
+.tv-pontos span { width: .7em; height: .7em; border-radius: 50%; background: var(--tv-line); }
+.tv-pontos span.is-on { background: var(--tv-accent); }
+
+.tv-ctrl {
+  position: fixed; bottom: 3.2em; right: 1.4em; z-index: 901; display: flex; gap: .5em;
+  opacity: 0; transform: translateY(-.5em); pointer-events: none; transition: opacity .2s ease, transform .2s ease;
+  font-size: 15px;
+}
+.tv-ctrl.is-visible { opacity: 1; transform: none; pointer-events: auto; }
+.tv-ctrl button {
+  padding: .6em 1em; border-radius: .6em; background: rgb(21 18 15 / .9); color: var(--tv-ink);
+  border: 1px solid var(--tv-line); font-weight: 600;
+}
+.tv-ctrl button:hover { border-color: var(--tv-accent); }
+
+/* TV estreita (notebook ou monitor 4:3): tabelas empilham, fluxo em 3 colunas. */
+@media (max-aspect-ratio: 4/3) {
+  .tv { font-size: clamp(12px, 1.6vw, 36px); }
+  .tv-tabelas, .tv-hoje { grid-template-columns: 1fr; }
+  .tv-exec-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tv-fluxo { grid-template-columns: 1fr; }
+  .tv-fluxo-rotulo { border-right: 0; padding-right: 0; }
+  .tv-fluxo-lista { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tv-direc-lista { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .tv-palco { transition: none; } }
 
 /* Movimento reduzido no modo colaborador */
 @media (prefers-reduced-motion: reduce) {
@@ -6547,6 +7108,11 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
                 </div>
               </div>
               <div class="ct-campo">
+                <label class="field-label" for="ct-data-visita">Data da visita técnica (medição)</label>
+                <input class="input" id="ct-data-visita" data-ct="dataVisita" type="date">
+                <div class="field-hint">Entra nas cláusulas 03 e 04 — é ela que dispara a programação da obra. Em branco, o contrato mostra o campo destacado como pendente.</div>
+              </div>
+              <div class="ct-campo">
                 <label class="field-label" for="ct-valor">Valor total</label>
                 <input class="input" id="ct-valor" data-ct="valor" inputmode="numeric" placeholder="R$ 0,00">
               </div>
@@ -7044,130 +7610,371 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
     </section>
 
     <!-- =========================================================================
-         VIEW: MEU DIA (dark auto) — foco no colaborador
+         VIEW: MEU DIA — operação do dia (gestor)
+         Ordem de leitura = ordem de decisão: o que acontece hoje (produção,
+         instalação, atenção) → onde cada projeto está no fluxo → o que está
+         agendado → o que fazer agora. O mesmo conteúdo vai para o Modo TV.
+         IDs herdados (md-status, md-count-*, md-foco-list, md-compromissos-list,
+         md-avulsas-*, chao-*) continuam aqui: renderChao e o quadro dependem deles.
          ========================================================================= -->
     <section class="view" id="view-chao">
-      <div class="md-container">
-        <header class="md-header">
-          <div class="md-header-left">
+      <div class="md-container md2">
+        <header class="md2-header">
+          <div class="md2-header-left">
             <div class="t-micro" id="md-eyebrow">Meu Dia</div>
-            <h1 class="md-titulo" id="md-greeting">Bom trabalho, equipe.</h1>
-            <div class="md-date" id="md-date">—</div>
+            <h1 class="md2-titulo" id="md-date">—</h1>
+            <p class="md2-sub" id="md-greeting">Bom trabalho, equipe.</p>
           </div>
-          <div class="md-header-right">
+          <div class="md2-header-right">
             <div class="md-clock" id="relogio">--:--</div>
-            <div class="md-cta-group">
-              <button class="btn btn-secondary md-cta" onclick="abrirNovaEtapa(null)">
-                <span aria-hidden="true">+</span> Nova etapa
+            <div class="md2-acoes">
+              <button type="button" class="btn btn-secondary md2-btn-tv" onclick="abrirModoTV()" title="Abrir a tela da TV do galpão">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+                Modo TV
               </button>
-              <button class="btn btn-primary md-cta" onclick="abrirNovoCompromissoLocal()">
-                <span aria-hidden="true">+</span> Novo compromisso
-              </button>
+              <button type="button" class="btn btn-secondary" onclick="abrirNovaEtapa(null)">+ Etapa</button>
+              <button type="button" class="btn btn-secondary" onclick="abrirNovoCompromissoLocal()">+ Compromisso</button>
+              <button type="button" class="btn btn-primary" onclick="abrirAgendamento()">+ Agendar</button>
             </div>
           </div>
         </header>
 
-        <!-- Painel do dia: status em números, primeira coisa que o gestor vê -->
-        <div class="md-status" id="md-status" hidden>
-          <button class="md-status-item" data-status-filter="atrasadas" onclick="setMdStatusFilter('atrasadas')" type="button">
-            <span class="md-status-num" id="md-count-atrasadas">0</span>
-            <span class="md-status-lbl">Atrasadas</span>
-          </button>
-          <button class="md-status-item" data-status-filter="hoje" onclick="setMdStatusFilter('hoje')" type="button">
-            <span class="md-status-num" id="md-count-hoje">0</span>
-            <span class="md-status-lbl">Para hoje</span>
-          </button>
-          <button class="md-status-item" data-status-filter="andamento" onclick="setMdStatusFilter('andamento')" type="button">
-            <span class="md-status-num" id="md-count-andamento">0</span>
-            <span class="md-status-lbl">Em andamento</span>
-          </button>
-          <button class="md-status-item" data-status-filter="alta" onclick="setMdStatusFilter('alta')" type="button">
-            <span class="md-status-num" id="md-count-alta">0</span>
-            <span class="md-status-lbl">Alta prioridade</span>
-          </button>
-          <button class="md-status-item" data-status-filter="concluidas" onclick="setMdStatusFilter('concluidas')" type="button">
-            <span class="md-status-num" id="md-count-concluidas">0</span>
-            <span class="md-status-lbl">Concluídas hoje</span>
-          </button>
-        </div>
+        <!-- 1. HOJE ------------------------------------------------------------ -->
+        <section class="md2-hoje" aria-label="Hoje">
+          <article class="md2-card md2-hoje-card" data-tipo="producao">
+            <header class="md2-card-head">
+              <span class="md2-tag">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5l9 4.5 9-4.5"/></svg>
+                Produção hoje
+              </span>
+              <button type="button" class="md-link-btn" onclick="abrirAgendamento('producao')" aria-label="Agendar produção">+ Agendar</button>
+            </header>
+            <div class="md2-hoje-lista" id="md2-hoje-producao"></div>
+          </article>
 
-        <div class="md-filters" role="toolbar" aria-label="Filtros">
-          <div class="md-segment" role="tablist" aria-label="Recorte de tempo">
-            <button class="md-seg-btn is-active" data-md-scope="hoje" onclick="setMdScope('hoje')">Hoje</button>
-            <button class="md-seg-btn" data-md-scope="semana" onclick="setMdScope('semana')">Esta semana</button>
-            <button class="md-seg-btn" data-md-scope="tudo" onclick="setMdScope('tudo')">Tudo</button>
-          </div>
-          <div class="md-controls">
-            <label class="md-order">
-              <span>Ordenar por</span>
-              <select id="md-order-select" class="select" onchange="setMdOrder(this.value)">
-                <option value="urgencia">Urgência (padrão)</option>
-                <option value="prazo">Prazo mais próximo</option>
-                <option value="prioridade">Prioridade</option>
-                <option value="projeto">Projeto</option>
-              </select>
-            </label>
-            <label class="md-toggle">
-              <input type="checkbox" id="md-toggle-empty" onchange="renderChao()">
-              <span>Ver etapas vazias</span>
-            </label>
-          </div>
-        </div>
+          <article class="md2-card md2-hoje-card" data-tipo="instalacao">
+            <header class="md2-card-head">
+              <span class="md2-tag">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h11v10H2z"/><path d="M13 9h4l4 4v3h-8"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+                Instalação hoje
+              </span>
+              <button type="button" class="md-link-btn" onclick="abrirAgendamento('instalacao')" aria-label="Agendar instalação">+ Agendar</button>
+            </header>
+            <div class="md2-hoje-lista" id="md2-hoje-instalacao"></div>
+          </article>
 
-        <div class="md-grid">
-          <!-- Coluna esquerda: Foco + Compromissos -->
-          <aside class="md-side">
-            <section class="md-block" id="md-foco-block">
-              <div class="md-block-head">
-                <h2 class="md-block-title">Foco agora</h2>
-                <span class="md-pill" id="md-foco-count">0</span>
+          <article class="md2-card md2-atencao">
+            <header class="md2-card-head">
+              <span class="md2-tag">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.5"/></svg>
+                Atenção
+              </span>
+            </header>
+            <!-- Cada linha filtra a lista de etapas em "Em execução". -->
+            <div class="md-status md2-status" id="md-status" hidden>
+              <button class="md-status-item" data-status-filter="atrasadas" onclick="mdFiltrarEtapas('atrasadas')" type="button">
+                <span class="md-status-num" id="md-count-atrasadas">0</span>
+                <span class="md-status-lbl">Etapas atrasadas</span>
+              </button>
+              <button class="md-status-item" data-status-filter="hoje" onclick="mdFiltrarEtapas('hoje')" type="button">
+                <span class="md-status-num" id="md-count-hoje">0</span>
+                <span class="md-status-lbl">Vencem hoje</span>
+              </button>
+              <button class="md-status-item" data-status-filter="andamento" onclick="mdFiltrarEtapas('andamento')" type="button">
+                <span class="md-status-num" id="md-count-andamento">0</span>
+                <span class="md-status-lbl">Em andamento</span>
+              </button>
+              <button class="md-status-item" data-status-filter="concluidas" onclick="mdFiltrarEtapas('concluidas')" type="button">
+                <span class="md-status-num" id="md-count-concluidas">0</span>
+                <span class="md-status-lbl">Concluídas hoje</span>
+              </button>
+            </div>
+          </article>
+        </section>
+
+        <!-- Direcionamentos e avisos de hoje: orientação para a equipe, visitas,
+             entregas e assistência. Fica logo abaixo do "Hoje" de propósito. -->
+        <section class="md2-card md2-direc" aria-labelledby="md2-direc-titulo">
+          <div class="md2-card-head">
+            <span class="md2-tag" id="md2-direc-titulo">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5v3a1 1 0 0 0 1 1h2.5L12 19V5L6.5 9.5H4a1 1 0 0 0-1 1z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6a8 8 0 0 1 0 12"/></svg>
+              Direcionamentos e avisos de hoje
+            </span>
+            <button type="button" class="md-link-btn" onclick="abrirAgendamento('direcionamento')">+ Direcionamento</button>
+          </div>
+          <div class="md2-direc-lista" id="md2-direc-lista"></div>
+        </section>
+
+        <!-- 2. FLUXO OPERACIONAL ------------------------------------------------- -->
+        <section class="md2-card md2-fluxo" aria-labelledby="md2-fluxo-titulo">
+          <div class="md2-card-head">
+            <h2 class="md-block-title" id="md2-fluxo-titulo">Fluxo operacional</h2>
+            <span class="md-hint" id="md2-fluxo-hint"></span>
+          </div>
+          <ol class="md2-fluxo-lista" id="md2-fluxo"></ol>
+        </section>
+
+        <!-- 3. AGENDA + COMPROMISSOS --------------------------------------------- -->
+        <div class="md2-grid">
+          <section class="md2-card md2-agenda" aria-labelledby="md2-agenda-titulo">
+            <div class="md2-card-head">
+              <h2 class="md-block-title" id="md2-agenda-titulo">Agenda operacional</h2>
+              <div class="md2-mes">
+                <button type="button" class="md2-icon-btn" onclick="agNavegarMes(-1)" aria-label="Mês anterior">‹</button>
+                <button type="button" class="md2-mes-rotulo" id="ag-mes-rotulo" onclick="agIrParaHoje()" title="Voltar para o mês atual">—</button>
+                <button type="button" class="md2-icon-btn" onclick="agNavegarMes(1)" aria-label="Próximo mês">›</button>
               </div>
-              <div class="md-foco-list" id="md-foco-list"></div>
-            </section>
+            </div>
+            <div class="md2-agenda-barra">
+              <div class="md-segment" role="tablist" aria-label="Tipo de agendamento">
+                <button type="button" class="md-seg-btn ag-filtro-btn is-active" data-ag-filtro="tudo" onclick="agFiltrar('tudo')">Tudo</button>
+                <button type="button" class="md-seg-btn ag-filtro-btn" data-ag-filtro="producao" onclick="agFiltrar('producao')">Produção</button>
+                <button type="button" class="md-seg-btn ag-filtro-btn" data-ag-filtro="instalacao" onclick="agFiltrar('instalacao')">Instalação</button>
+                <button type="button" class="md-seg-btn ag-filtro-btn" data-ag-filtro="direcionamento" onclick="agFiltrar('direcionamento')">Direcionamentos</button>
+                <button type="button" class="md-seg-btn ag-filtro-btn" data-ag-filtro="outros" onclick="agFiltrar('outros')">Outros</button>
+              </div>
+              <button type="button" class="md-link-btn" onclick="abrirAgendamento()">+ Agendar</button>
+            </div>
+            <div class="md2-aviso" id="ag-aviso" hidden></div>
+            <div class="ag-lista" id="ag-lista"></div>
+          </section>
 
-            <section class="md-block" id="md-compromissos-block">
-              <div class="md-block-head">
+          <aside class="md2-side">
+            <section class="md2-card" id="md-compromissos-block">
+              <div class="md2-card-head">
                 <h2 class="md-block-title">Compromissos</h2>
-                <button class="md-link-btn" onclick="abrirNovoCompromissoLocal()">+ Novo</button>
+                <button type="button" class="md-link-btn" onclick="abrirNovoCompromissoLocal()">+ Novo</button>
+              </div>
+              <div class="md-segment md2-seg-compacto" role="tablist" aria-label="Recorte de tempo">
+                <button type="button" class="md-seg-btn is-active" data-md-scope="hoje" onclick="setMdScope('hoje')">Hoje</button>
+                <button type="button" class="md-seg-btn" data-md-scope="semana" onclick="setMdScope('semana')">Semana</button>
+                <button type="button" class="md-seg-btn" data-md-scope="tudo" onclick="setMdScope('tudo')">Tudo</button>
               </div>
               <div class="md-compromissos" id="md-compromissos-list"></div>
             </section>
 
-            <section class="md-block" id="md-avulsas-block" hidden>
-              <div class="md-block-head">
+            <section class="md2-card" id="md-avulsas-block" hidden>
+              <div class="md2-card-head">
                 <h2 class="md-block-title">Etapas internas</h2>
-                <button class="md-link-btn" onclick="abrirNovaEtapa(null)">+ Nova</button>
+                <button type="button" class="md-link-btn" onclick="abrirNovaEtapa(null)">+ Nova</button>
               </div>
               <div class="md-avulsas" id="md-avulsas-list"></div>
             </section>
           </aside>
+        </div>
 
-          <!-- Coluna direita: Fluxo -->
-          <section class="md-main">
-            <div class="md-block-head md-block-head--main">
-              <h2 class="md-block-title">Fluxo de produção</h2>
-              <span class="md-hint" id="md-board-hint">— etapas ativas</span>
+        <!-- 4. EM EXECUÇÃO ------------------------------------------------------- -->
+        <section class="md2-card md2-exec" id="md2-exec" aria-labelledby="md2-exec-titulo">
+          <div class="md2-card-head md2-exec-head">
+            <h2 class="md-block-title" id="md2-exec-titulo">Em execução</h2>
+            <div class="md-segment" role="tablist" aria-label="Visão">
+              <button type="button" class="md-seg-btn md-visao-btn is-active" data-md-visao="projetos" onclick="setMdVisao('projetos')">Projetos</button>
+              <button type="button" class="md-seg-btn md-visao-btn" data-md-visao="etapas" onclick="setMdVisao('etapas')">Etapas</button>
+              <button type="button" class="md-seg-btn md-visao-btn" data-md-visao="quadro" onclick="setMdVisao('quadro')">Quadro</button>
             </div>
-            <!-- Busca e expandir/recolher: no celular o board tem dezenas de
-                 etapas, e rolar tudo não é navegação. -->
+          </div>
+          <div class="md2-filtros-ativos" id="md2-filtros-ativos" hidden></div>
+
+          <!-- Projetos: um cartão por projeto, na etapa em que ele está. -->
+          <div class="md2-pane" data-visao-pane="projetos">
+            <div class="md2-projetos" id="md2-projetos"></div>
+          </div>
+
+          <!-- Etapas: em andamento + próximas (ou o recorte escolhido em Atenção). -->
+          <div class="md2-pane" data-visao-pane="etapas" hidden>
+            <div class="md2-pane-barra">
+              <span class="md-hint"><span class="md-pill" id="md-foco-count">0</span> em andamento</span>
+              <label class="md-order">
+                <span>Ordenar por</span>
+                <select id="md-order-select" class="select" onchange="setMdOrder(this.value)">
+                  <option value="urgencia">Urgência (padrão)</option>
+                  <option value="prazo">Prazo mais próximo</option>
+                  <option value="prioridade">Prioridade</option>
+                  <option value="projeto">Projeto</option>
+                </select>
+              </label>
+            </div>
+            <div class="md-foco-list md2-foco-grid" id="md-foco-list"></div>
+          </div>
+
+          <!-- Quadro: o kanban por nome de etapa, como era antes. -->
+          <div class="md2-pane" data-visao-pane="quadro" hidden>
             <div class="chao-tools">
               <input type="search" class="chao-busca" id="chao-busca" placeholder="Buscar etapa, cliente ou código…"
-                     oninput="filtrarBoardChao(this.value)" aria-label="Buscar no fluxo de produção">
+                     oninput="filtrarBoardChao(this.value)" aria-label="Buscar no quadro de etapas">
               <button type="button" class="chao-tool-btn" id="chao-toggle-all" onclick="alternarTodasColunasChao()">Expandir tudo</button>
+              <label class="md-toggle">
+                <input type="checkbox" id="md-toggle-empty" onchange="renderChao()">
+                <span>Ver etapas vazias</span>
+              </label>
+              <span class="md-hint" id="md-board-hint"></span>
             </div>
-            <div class="chao-board" id="chao-grid">
-              <!-- populado por JS -->
-            </div>
+            <div class="chao-board" id="chao-grid"></div>
             <div class="chao-sem-resultado" id="chao-sem-resultado" hidden>Nenhuma etapa corresponde à busca.</div>
-          </section>
-        </div>
+          </div>
+        </section>
       </div>
     </section>
 
   </main>
 </div>
 
+<!-- =========================================================================
+     AGENDAMENTO OPERACIONAL (produção / instalação)
+     ========================================================================= -->
+<div class="modal-backdrop" id="modal-agendamento" role="dialog" aria-modal="true" aria-labelledby="ag-modal-titulo" onclick="if(event.target===this)fecharAgendamento()">
+  <div class="modal modal-agendamento">
+    <div class="modal-header">
+      <div class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+      </div>
+      <div>
+        <h3 id="ag-modal-titulo">Novo agendamento</h3>
+        <p>Aparece no Meu Dia e na TV do galpão.</p>
+      </div>
+      <button type="button" class="modal-close" onclick="fecharAgendamento()" aria-label="Fechar">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <form class="modal-body ag-form" id="ag-form" onsubmit="event.preventDefault(); salvarAgendamento();" autocomplete="off">
+      <input type="hidden" id="ag-id">
+      <fieldset class="ag-tipo" id="ag-tipo">
+        <legend class="field-label">Tipo</legend>
+        <label class="ag-tipo-opcao"><input type="radio" name="ag-tipo" value="producao" checked onchange="agTrocarTipo()"><span>Produção</span></label>
+        <label class="ag-tipo-opcao"><input type="radio" name="ag-tipo" value="instalacao" onchange="agTrocarTipo()"><span>Instalação</span></label>
+        <label class="ag-tipo-opcao"><input type="radio" name="ag-tipo" value="direcionamento" onchange="agTrocarTipo()"><span>Direcionamento</span></label>
+        <label class="ag-tipo-opcao"><input type="radio" name="ag-tipo" value="medicao" onchange="agTrocarTipo()"><span>Visita técnica</span></label>
+        <label class="ag-tipo-opcao"><input type="radio" name="ag-tipo" value="entrega" onchange="agTrocarTipo()"><span>Entrega</span></label>
+        <label class="ag-tipo-opcao"><input type="radio" name="ag-tipo" value="assistencia" onchange="agTrocarTipo()"><span>Assistência</span></label>
+        <label class="ag-tipo-opcao"><input type="radio" name="ag-tipo" value="outro" onchange="agTrocarTipo()"><span>Outro</span></label>
+      </fieldset>
+      <p class="ag-aviso-migracao" id="ag-aviso-migracao" hidden>Direcionamentos e os outros tipos ficam disponíveis depois da migração <code>2026-12-12b-agenda-flexivel.sql</code> no Supabase.</p>
+
+      <div class="ag-campo" id="ag-titulo-campo">
+        <label class="field-label" for="ag-titulo" id="ag-titulo-rotulo">Título <span class="ag-opcional">(opcional)</span></label>
+        <input class="input" id="ag-titulo" maxlength="140">
+      </div>
+
+      <div class="ag-tres">
+        <div class="ag-campo">
+          <label class="field-label" for="ag-inicio">Início</label>
+          <input class="input" type="date" id="ag-inicio" required onchange="agAjustarFim()">
+        </div>
+        <div class="ag-campo">
+          <label class="field-label" for="ag-fim">Fim</label>
+          <input class="input" type="date" id="ag-fim" required>
+        </div>
+        <div class="ag-campo" id="ag-hora-campo">
+          <label class="field-label" for="ag-hora">Hora <span class="ag-opcional">(opcional)</span></label>
+          <input class="input" type="time" id="ag-hora">
+        </div>
+      </div>
+
+      <div class="ag-campo" id="ag-projeto-campo">
+        <label class="field-label" for="ag-projeto" id="ag-projeto-rotulo">Projeto <span class="ag-opcional">(opcional)</span></label>
+        <select class="select" id="ag-projeto" onchange="agTrocarProjeto()"></select>
+      </div>
+      <div class="ag-campo" id="ag-cliente-campo" hidden>
+        <label class="field-label" for="ag-cliente">Cliente <span class="ag-opcional">(opcional)</span></label>
+        <input class="input" id="ag-cliente" placeholder="Nome do cliente">
+      </div>
+
+      <div class="ag-duas">
+        <div class="ag-campo" id="ag-ambiente-campo">
+          <label class="field-label" for="ag-ambiente">Ambiente / móvel</label>
+          <input class="input" id="ag-ambiente" list="ag-ambientes-lista" placeholder="Ex.: Cozinha">
+          <datalist id="ag-ambientes-lista"></datalist>
+        </div>
+        <div class="ag-campo">
+          <label class="field-label" for="ag-equipe" id="ag-equipe-rotulo">Equipe</label>
+          <input class="input" id="ag-equipe" list="ag-equipes-lista" placeholder="Ex.: Jhonata e Élida">
+          <datalist id="ag-equipes-lista"></datalist>
+        </div>
+      </div>
+
+      <div class="ag-campo">
+        <label class="field-label" for="ag-obs">Detalhes <span class="ag-opcional">(opcional)</span></label>
+        <textarea class="input" id="ag-obs" rows="2" placeholder="Ex.: levar escada grande; cliente só libera depois das 9h"></textarea>
+      </div>
+      <label class="ag-destaque" id="ag-destaque">
+        <input type="checkbox" id="ag-alta">
+        <span><strong>Destacar</strong> — aparece em evidência no Meu Dia e na TV</span>
+      </label>
+      <p class="ag-erro" id="ag-erro" role="alert" hidden></p>
+    </form>
+    <div class="modal-footer ag-footer">
+      <button type="button" class="btn btn-ghost ag-excluir" id="ag-excluir" onclick="excluirAgendamento()" hidden>Excluir</button>
+      <button type="button" class="btn btn-ghost" id="ag-duplicar" onclick="duplicarAgendamento()" hidden>Duplicar</button>
+      <button type="button" class="btn btn-secondary" onclick="fecharAgendamento()">Cancelar</button>
+      <button type="submit" class="btn btn-primary" form="ag-form" id="ag-salvar">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- =========================================================================
+     MODO TV — tela do galpão
+     Camada própria por cima do app: não mexe nas views nem na navegação.
+     Abre pelo botão "Modo TV" do Meu Dia ou direto pela URL ?tv=1 (é o
+     endereço que fica salvo no navegador da TV). Só leitura.
+     ========================================================================= -->
+<div class="tv" id="tv-root" hidden aria-live="off">
+  <div class="tv-palco" id="tv-palco"></div>
+  <div class="tv-ctrl" id="tv-ctrl" role="toolbar" aria-label="Controles da TV">
+    <button type="button" onclick="tvAlternarTelaCheia()">Tela cheia</button>
+    <button type="button" onclick="tvCopiarLink()">Copiar link da TV</button>
+    <button type="button" onclick="sairModoTV()">Sair</button>
+  </div>
+</div>
+
 <!-- Modal de Entrada de Pagamento (Adicionar / Editar) -->
+<!-- =========================================================================
+     EXPORTAÇÃO EM PDF (contrato e proposta)
+     O clique em "Gerar PDF" terminava sem retorno visível: se o pop-up fosse
+     bloqueado ou o diálogo demorasse, a pessoa não tinha o que fazer além de
+     tentar de novo lá do começo. Este painel mostra em que passo a exportação
+     está, diz o que fazer no diálogo do navegador e mantém as alternativas
+     (abrir em aba, baixar HTML) sempre à mão.
+     ========================================================================= -->
+<div class="modal-backdrop" id="modal-exportar" role="dialog" aria-modal="true" aria-labelledby="exp-titulo" onclick="if(event.target===this)fecharExportacao()">
+  <div class="modal modal-exportar">
+    <div class="modal-header">
+      <div class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+      </div>
+      <div>
+        <h3 id="exp-titulo">Gerar PDF</h3>
+        <p>O navegador salva o arquivo. Siga os passos abaixo — leva alguns segundos.</p>
+      </div>
+      <button type="button" class="modal-close" onclick="fecharExportacao()" aria-label="Fechar">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="exp-arquivo"><span>Arquivo</span><strong id="exp-arquivo">documento.pdf</strong></div>
+      <ol class="exp-passos">
+        <li class="exp-passo" id="exp-p1" data-estado="espera">
+          <span class="exp-marca" aria-hidden="true"></span>
+          <div><strong>Documento montado</strong><span class="exp-detalhe">Montando as páginas em A4…</span></div>
+        </li>
+        <li class="exp-passo" id="exp-p2" data-estado="espera">
+          <span class="exp-marca" aria-hidden="true"></span>
+          <div><strong>Janela de impressão</strong><span class="exp-detalhe">Aguardando o documento ficar pronto.</span></div>
+        </li>
+        <li class="exp-passo" id="exp-p3" data-estado="espera">
+          <span class="exp-marca" aria-hidden="true"></span>
+          <div><strong>Salvar como PDF</strong><span class="exp-detalhe">Em “Destino”, escolha Salvar como PDF e clique em Salvar.</span></div>
+        </li>
+      </ol>
+      <p class="exp-alerta" id="exp-alerta" role="status" hidden></p>
+    </div>
+    <div class="modal-footer exp-footer">
+      <button type="button" class="btn btn-ghost" onclick="baixarDocumentoHtml()">Baixar HTML</button>
+      <button type="button" class="btn btn-secondary" onclick="abrirDocumentoEmAba()">Abrir em nova aba</button>
+      <button type="button" class="btn btn-primary" onclick="repetirImpressao()">Abrir impressão</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="modal-entrada-financeira">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-entrada-title">
     <div class="modal-header">
@@ -8061,7 +8868,7 @@ function initSupabase() {
     configurarRealtimeProducao();
     // Projetos primeiro: custos e compromissos referenciam projeto por id.
     carregarProjetosDoBanco().then(async () => {
-      await Promise.all([carregarCustos(), carregarCompromissosLocais(), carregarEtapasAvulsas()]);
+      await Promise.all([carregarCustos(), carregarCompromissosLocais(), carregarEtapasAvulsas(), carregarAgendaOperacional()]);
       renderCustosView();
       renderChao();
       // No aparelho do colaborador a lista da equipe não é necessária.
@@ -10889,6 +11696,7 @@ function renderProjetosLista() {
 window.addEventListener('load', () => {
   carregarConfiguracaoUI();
   initSupabase();
+  if (!supabase) carregarAgendaOperacional();   // sem banco configurado: agenda do aparelho
   initGoogleAuth();
   bindWizardInputs();
   inicializarWelcome();
@@ -12437,7 +13245,8 @@ async function excluirCompromissoLocal(id) {
 
 function setMdScope(scope) {
   mdScope = scope;
-  document.querySelectorAll('.md-seg-btn').forEach(el => {
+  // Só os botões de recorte: há outros .md-seg-btn na tela (agenda, visão).
+  document.querySelectorAll('.md-seg-btn[data-md-scope]').forEach(el => {
     el.classList.toggle('is-active', el.getAttribute('data-md-scope') === scope);
   });
   renderChao();
@@ -12598,6 +13407,11 @@ function renderChao() {
   if (greetEl) greetEl.textContent = _saudacaoPorHora();
   if (dateEl) dateEl.textContent = _formatarDataExtenso(new Date());
 
+  // Seções novas (Hoje, Fluxo, Agenda, Projetos) e a TV. Isoladas: um erro
+  // nelas não pode derrubar o resto do Meu Dia.
+  try { _md2Render(); } catch (e) { console.error('[Meu Dia] Falha nas seções novas:', e); }
+  if (_tvAtivo) { try { renderTV(); } catch (e) { console.error('[TV] Falha ao desenhar:', e); } }
+
   const { ini, fim } = _scopeRange();
 
   // 1.5) PAINEL DE STATUS — junta etapas de projeto + avulsas + compromissos.
@@ -12653,8 +13467,12 @@ function renderChao() {
       })
       .filter(Boolean);
 
-    let cards = [...emAndamento, ...sugestoes];
-    if (mdStatusFilter) cards = cards.filter(_passaFiltroStatus);
+    // Com recorte do cartão Atenção, mostra TODAS as etapas que batem. Antes
+    // filtrava só as em andamento + sugestões, e "3 atrasadas" abria vazio.
+    let cards = mdStatusFilter
+      ? todasEtapas.filter(t => _passaFiltroStatus(t) &&
+          (mdStatusFilter === 'concluidas' || (t.status !== 'completed' && t.status !== 'not_applicable')))
+      : [...emAndamento, ...sugestoes];
     cards.sort(_compararEtapas);
 
     focoCount.textContent = String(nAndamento);
@@ -12665,7 +13483,7 @@ function renderChao() {
         : 'Nada em andamento agora. Selecione uma etapa no fluxo para começar.';
       focoList.innerHTML = `<div class="md-foco-empty">${msg}</div>`;
     } else {
-      focoList.innerHTML = cards.slice(0, 8).map(t => {
+      focoList.innerHTML = cards.slice(0, mdStatusFilter ? 60 : 12).map(t => {
         const p = t._proj;
         const projetoId = p ? p.id : '';
         const isSuggestion = !!t._isSuggestion;
@@ -12749,12 +13567,16 @@ function renderChao() {
   const avulsasBlock = document.getElementById('md-avulsas-block');
   const avulsasList = document.getElementById('md-avulsas-list');
   if (avulsasBlock && avulsasList) {
-    let pendentes = etapasAvulsas.filter(t => t.status !== 'completed');
+    // Fora da lista: "não se aplica" e restos de modelo de projetos excluídos
+    // (template_id só é gravado ao semear etapas de um projeto). Nada é apagado.
+    let pendentes = etapasAvulsas.filter(t => t.status !== 'completed' && t.status !== 'not_applicable' && !t.template_id);
     if (mdStatusFilter) pendentes = pendentes.filter(_passaFiltroStatus);
     pendentes.sort(_compararEtapas);
 
     avulsasBlock.hidden = pendentes.length === 0;
-    avulsasList.innerHTML = pendentes.map(t => {
+    const LIMITE_INTERNAS = 6;
+    const visiveisInternas = mdAvulsasTodas ? pendentes : pendentes.slice(0, LIMITE_INTERNAS);
+    avulsasList.innerHTML = visiveisInternas.map(t => {
       const isInProgress = t.status === 'in_progress';
       const acao = isInProgress
         ? `<button class="btn btn-primary" style="font-size:0.75rem; padding: 6px 10px;" onclick="alterarStatusEtapaAvulsa('${t.id}', 'completed')">Concluir</button>`
@@ -12772,6 +13594,9 @@ function renderChao() {
           </div>
         </div>`;
     }).join('');
+    if (pendentes.length > LIMITE_INTERNAS) {
+      avulsasList.insertAdjacentHTML('beforeend', `<button type="button" class="md-link-btn md2-mais" onclick="alternarAvulsasTodas()">${mdAvulsasTodas ? 'Mostrar menos' : `Ver todas (${pendentes.length})`}</button>`);
+    }
   }
 
   // 4) BOARD — só colunas com tarefas por padrão
@@ -12867,6 +13692,1338 @@ function renderChao() {
   const termo = document.getElementById('chao-busca')?.value || '';
   if (termo) filtrarBoardChao(termo);
   _sincronizarBotaoExpandir();
+}
+
+/* ============================================================================
+   AGENDA OPERACIONAL — produção e instalação
+   Período, cliente, ambiente e equipe: o planejamento que a equipe olha no
+   galpão. As etapas não servem de fonte — não têm início/fim nem equipe, e o
+   nome é texto livre ("Instalação", "Instalaçao", "Instação") —, então a
+   agenda é um cadastro próprio, ligado ao projeto quando houver.
+   Onde fica salva:
+     · no banco (tabela agenda_operacional), depois que a migração
+       docs/migracoes/2026-12-12-agenda-operacional.sql for aplicada;
+     · neste aparelho (localStorage) enquanto ela não for. Nada quebra, e o que
+       for criado aqui pode ser enviado ao banco depois, com um clique.
+   ========================================================================== */
+const AG_LOCAL_KEY = 'alpha-agenda-operacional-local';  // fonte, no modo local
+const AG_CACHE_KEY = 'alpha-agenda-operacional-cache';  // espelho do banco (TV sem rede)
+let agendaOperacional = [];
+let agModo = 'carregando';          // 'banco' | 'local' | 'carregando'
+let agFalhaRede = false;
+let agMesRef = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
+let agFiltro = 'tudo';              // 'tudo' | 'producao' | 'instalacao'
+let agRealtimeCanal = null;
+
+/* Tipos de item. Produção e instalação são o planejamento da obra; os outros
+   são o resto da operação — inclusive o direcionamento, uma orientação para a
+   equipe ou para alguém ("Priorizar a cozinha do Harley"), com ou sem projeto. */
+const AG_TIPOS = {
+  producao: 'Produção', instalacao: 'Instalação', direcionamento: 'Direcionamento',
+  medicao: 'Visita técnica', entrega: 'Entrega', assistencia: 'Assistência', outro: 'Outro'
+};
+const AG_TIPOS_BASICOS = ['producao', 'instalacao'];          // os únicos aceitos antes da migração 2026-12-12b
+const AG_TIPOS_OUTROS = ['medicao', 'entrega', 'assistencia', 'outro'];
+/* O banco aceita os tipos novos e os campos título/hora/prioridade?
+   Descoberto a cada carga (migração 2026-12-12b). No modo local, sempre. */
+let agFlexivel = true;
+function _agPodeFlexivel() { return agModo !== 'banco' || agFlexivel; }
+
+function _agLer(k) { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
+function _agGravar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn('[Agenda] Não foi possível salvar no aparelho:', e); } }
+/* crypto.randomUUID só existe em contexto seguro; a TV pode abrir por http na rede local. */
+function _agNovoIdLocal() { return 'local-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+function _agNorm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
+
+function _agTabelaAusente(err) {
+  if (!err) return false;
+  if (err.code === 'PGRST205' || err.code === '42P01') return true;
+  const m = String(err.message || '');
+  return /agenda_operacional/.test(m) && /schema cache|does not exist/i.test(m);
+}
+
+function _agOrdenar(lista) {
+  return lista.sort((a, b) =>
+    String(a.data_inicio || '').localeCompare(String(b.data_inicio || '')) ||
+    String(a.hora || '99').localeCompare(String(b.hora || '99')) ||
+    String(a.tipo || '').localeCompare(String(b.tipo || '')) ||
+    String(a.cliente || a.titulo || '').localeCompare(String(b.cliente || b.titulo || '')));
+}
+
+function _agModoLocal() {
+  agModo = 'local';
+  agFalhaRede = false;
+  agendaOperacional = _agOrdenar(_agLer(AG_LOCAL_KEY));
+}
+
+/* Nunca lança: falha de rede cai na última cópia salva, tabela ausente cai
+   no modo local. O render seguinte mostra o aviso certo para cada caso. */
+async function carregarAgendaOperacional() {
+  try {
+    if (!supabase) { _agModoLocal(); return; }
+    const { data, error } = await supabase.from('agenda_operacional').select('*').order('data_inicio', { ascending: true });
+    if (error) {
+      if (_agTabelaAusente(error)) { _agModoLocal(); return; }
+      throw error;
+    }
+    // Sonda das colunas da migração 2026-12-12b. Sem elas, o sistema segue
+    // só com produção e instalação, sem mandar campos que o banco recusaria.
+    const sonda = await supabase.from('agenda_operacional').select('titulo,hora,prioridade').limit(1);
+    agFlexivel = !sonda.error;
+    agModo = 'banco';
+    agFalhaRede = false;
+    agendaOperacional = _agOrdenar(data || []);
+    _agGravar(AG_CACHE_KEY, agendaOperacional);
+    _agAssinarRealtime();
+  } catch (e) {
+    console.warn('[Agenda] Falha ao carregar do banco; usando a última cópia salva.', e);
+    if (agModo === 'local') return;
+    agModo = 'banco';
+    agFalhaRede = true;
+    if (!agendaOperacional.length) agendaOperacional = _agOrdenar(_agLer(AG_CACHE_KEY));
+  } finally {
+    try { renderChao(); } catch (e) { console.warn(e); }
+  }
+}
+window.carregarAgendaOperacional = carregarAgendaOperacional;
+
+function _agAssinarRealtime() {
+  if (agRealtimeCanal || !supabase) return;
+  try {
+    agRealtimeCanal = supabase
+      .channel('alfa-agenda-operacional')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'agenda_operacional' }, () => carregarAgendaOperacional())
+      .subscribe();
+  } catch (e) { console.warn('[Agenda] Tempo real indisponível:', e); }
+}
+
+function _agCampos(e) {
+  const base = {
+    tipo: AG_TIPOS[e.tipo] ? e.tipo : 'producao',
+    data_inicio: e.data_inicio,
+    data_fim: e.data_fim && e.data_fim >= e.data_inicio ? e.data_fim : e.data_inicio,
+    projeto_id: e.projeto_id || null,
+    cliente: (e.cliente || '').trim() || null,
+    ambiente: (e.ambiente || '').trim() || null,
+    equipe: (e.equipe || '').trim() || null,
+    observacao: (e.observacao || '').trim() || null
+  };
+  if (_agPodeFlexivel()) {
+    base.titulo = (e.titulo || '').trim() || null;
+    base.hora = e.hora ? String(e.hora).slice(0, 5) : null;
+    base.prioridade = e.prioridade === 'alta' ? 'alta' : 'normal';
+  }
+  return base;
+}
+
+/* Grava um agendamento (novo se não tiver id). Devolve { data } ou { error }. */
+async function _agPersistir(item) {
+  const campos = _agCampos(item);
+  if (agModo === 'banco') {
+    if (!supabase) return { error: { message: 'Banco não configurado.' } };
+    const q = item.id
+      ? supabase.from('agenda_operacional').update({ ...campos, updated_at: new Date().toISOString() }).eq('id', item.id).select().single()
+      : supabase.from('agenda_operacional').insert(campos).select().single();
+    const { data, error } = await q;
+    if (error) return { error };
+    const i = agendaOperacional.findIndex(x => x.id === data.id);
+    if (i >= 0) agendaOperacional[i] = data; else agendaOperacional.push(data);
+    _agOrdenar(agendaOperacional);
+    _agGravar(AG_CACHE_KEY, agendaOperacional);
+    return { data };
+  }
+  const agora = new Date().toISOString();
+  const reg = { ...campos, id: item.id || _agNovoIdLocal(), _local: true, updated_at: agora };
+  const lista = _agLer(AG_LOCAL_KEY);
+  const i = lista.findIndex(x => x.id === reg.id);
+  if (i >= 0) lista[i] = { ...lista[i], ...reg }; else lista.push({ ...reg, created_at: agora });
+  _agGravar(AG_LOCAL_KEY, lista);
+  agendaOperacional = _agOrdenar(lista.slice());
+  return { data: reg };
+}
+
+async function _agRemover(id) {
+  if (agModo === 'banco') {
+    const { error } = await supabase.from('agenda_operacional').delete().eq('id', id);
+    if (error) return { error };
+    agendaOperacional = agendaOperacional.filter(x => x.id !== id);
+    _agGravar(AG_CACHE_KEY, agendaOperacional);
+    return {};
+  }
+  const lista = _agLer(AG_LOCAL_KEY).filter(x => x.id !== id);
+  _agGravar(AG_LOCAL_KEY, lista);
+  agendaOperacional = _agOrdenar(lista.slice());
+  return {};
+}
+
+/* Itens criados antes da migração: depois que o banco existe, sobem de uma vez.
+   A cópia local não é apagada — fica guardada com outro nome, por segurança. */
+async function enviarAgendaLocalParaBanco() {
+  const locais = _agLer(AG_LOCAL_KEY);
+  if (!locais.length || agModo !== 'banco' || !supabase) return;
+  if (!confirm(`Enviar ${locais.length} ${locais.length === 1 ? 'agendamento criado' : 'agendamentos criados'} neste aparelho para o banco? Depois disso, eles aparecem também na TV e nos outros aparelhos.`)) return;
+  const linhas = locais.map(_agCampos);
+  const { error } = await supabase.from('agenda_operacional').insert(linhas);
+  if (error) { showToast('Não deu para enviar: ' + error.message); return; }
+  try {
+    localStorage.setItem(`${AG_LOCAL_KEY}-enviado-${_ctHojeISO()}`, JSON.stringify(locais));
+    localStorage.removeItem(AG_LOCAL_KEY);
+  } catch {}
+  showToast(`${linhas.length} ${linhas.length === 1 ? 'agendamento enviado' : 'agendamentos enviados'} para o banco.`);
+  await carregarAgendaOperacional();
+}
+window.enviarAgendaLocalParaBanco = enviarAgendaLocalParaBanco;
+
+/* Agenda de dezembro/2026 da arte enviada pela equipe — ponto de partida para
+   quem abre a agenda vazia. Liga ao projeto quando o primeiro nome do cliente
+   bate com um único projeto ativo. */
+const AG_EXEMPLO_DEZ_2026 = [
+  ['producao', '2026-12-01', '2026-12-02', 'Fernanda', 'Sala', 'Jhonata e Élida'],
+  ['producao', '2026-12-01', '2026-12-02', 'Fernanda', 'Sala', 'Moises e Ruan'],
+  ['producao', '2026-12-03', '2026-12-04', 'Simone', 'Quarto', 'Jhonata e Élida'],
+  ['producao', '2026-12-07', '2026-12-09', 'Gabriel', 'Roupeiro', 'Jhonata e Élida'],
+  ['producao', '2026-12-10', '2026-12-11', 'Múcio', 'Cozinha', 'Jhonata e Élida'],
+  ['producao', '2026-12-14', '2026-12-15', 'Múcio', 'Cristaleira', 'Jhonata e Élida'],
+  ['producao', '2026-12-16', '2026-12-23', 'Harley', 'Cozinha', 'Jhonata e Élida'],
+  ['instalacao', '2026-12-03', '2026-12-04', 'Harley', 'Roupeiro', 'Ruan e Moises'],
+  ['instalacao', '2026-12-07', '2026-12-09', 'Fernanda', 'Sala', 'Ruan e Moises'],
+  ['instalacao', '2026-12-10', '2026-12-11', 'Simone', 'Quarto', 'Ruan e Moises'],
+  ['instalacao', '2026-12-14', '2026-12-16', 'Gabriel', 'Roupeiro', 'Ruan e Moises'],
+  ['instalacao', '2026-12-17', '2026-12-23', 'Múcio', 'Cozinha + Cristaleira', 'Ruan e Moises'],
+  ['instalacao', '2026-12-28', '2026-12-31', 'Harley', 'Cozinha', 'Ruan e Moises']
+];
+
+async function carregarExemploAgenda() {
+  if (agendaOperacional.length) { showToast('A agenda já tem itens.'); return; }
+  const destino = agModo === 'banco' ? 'no banco' : 'neste aparelho';
+  if (!confirm(`Criar os 13 agendamentos de dezembro/2026 da arte da equipe ${destino}? Dá para editar ou excluir cada um depois.`)) return;
+  const vivos = projetosVivos();
+  const linhas = AG_EXEMPLO_DEZ_2026.map(([tipo, ini, fim, nome, ambiente, equipe]) => {
+    const alvo = _agNorm(nome);
+    const achados = vivos.filter(p => _agNorm(String(p.cliente || '').split(/\s+/)[0]) === alvo);
+    const p = achados.length === 1 ? achados[0] : null;
+    return { tipo, data_inicio: ini, data_fim: fim, projeto_id: p ? p.id : null, cliente: p ? p.cliente : nome, ambiente, equipe };
+  });
+  if (agModo === 'banco') {
+    const { error } = await supabase.from('agenda_operacional').insert(linhas.map(_agCampos));
+    if (error) { showToast('Não deu para criar: ' + error.message); return; }
+    await carregarAgendaOperacional();
+  } else {
+    for (const l of linhas) await _agPersistir(l);
+    renderChao();
+  }
+  agMesRef = new Date(2026, 11, 1);
+  renderChao();
+  showToast('Agenda de dezembro criada.');
+}
+window.carregarExemploAgenda = carregarExemploAgenda;
+
+/* ---- Leitura ------------------------------------------------------------ */
+function _agHoje() { return _ctHojeISO(); }
+function _agEstado(e) {
+  const h = _agHoje();
+  if (e.data_fim < h) return 'passado';
+  if (e.data_inicio > h) return 'futuro';
+  return 'hoje';
+}
+function _agDoDia(tipo, iso = _agHoje()) {
+  return agendaOperacional.filter(e => e.tipo === tipo && e.data_inicio <= iso && e.data_fim >= iso);
+}
+function _agProximo(tipo) {
+  const h = _agHoje();
+  return agendaOperacional.filter(e => e.tipo === tipo && e.data_inicio > h)
+    .sort((a, b) => a.data_inicio.localeCompare(b.data_inicio))[0] || null;
+}
+function _agProjeto(e) { return e.projeto_id ? projetos.find(p => p.id === e.projeto_id) || null : null; }
+function _agCliente(e) { const p = _agProjeto(e); return (p && p.cliente) || e.cliente || 'Sem cliente'; }
+function _agTemCliente(e) { return !!(_agProjeto(e) || String(e.cliente || '').trim()); }
+/* O que identifica o item numa linha: o cliente na produção/instalação, o
+   texto no direcionamento, e o que houver nos demais. */
+function _agPrincipal(e) {
+  if (e.tipo === 'direcionamento') return e.titulo || 'Direcionamento';
+  if (_agTemCliente(e)) return _agNomeCurto(_agCliente(e));
+  return e.titulo || AG_TIPOS[e.tipo] || '—';
+}
+/* A segunda informação: ambiente e título (quando o principal foi o cliente),
+   ou o cliente relacionado a um direcionamento. */
+function _agDetalhe(e) {
+  if (e.tipo === 'direcionamento') return _agTemCliente(e) ? _agNomeCurto(_agCliente(e)) : '';
+  const partes = [];
+  if (_agTemCliente(e) && e.titulo) partes.push(e.titulo);
+  if (e.ambiente) partes.push(e.ambiente);
+  return partes.join(' · ');
+}
+function _agHora(e) { return e.hora ? String(e.hora).slice(0, 5) : ''; }
+/* Itens de hoje fora de produção/instalação: direcionamentos primeiro, os
+   destacados no topo, depois por horário. */
+function _agAvisosDoDia(iso = _agHoje()) {
+  return agendaOperacional
+    .filter(e => !AG_TIPOS_BASICOS.includes(e.tipo) && e.data_inicio <= iso && e.data_fim >= iso)
+    .sort((a, b) =>
+      ((b.prioridade === 'alta') - (a.prioridade === 'alta')) ||
+      ((a.tipo === 'direcionamento' ? 0 : 1) - (b.tipo === 'direcionamento' ? 0 : 1)) ||
+      String(a.hora || '99').localeCompare(String(b.hora || '99')));
+}
+function _agNomeCurto(nome) {
+  const w = String(nome || '').trim().split(/\s+/)[0] || '';
+  return w ? w.charAt(0).toLocaleUpperCase('pt-BR') + w.slice(1).toLocaleLowerCase('pt-BR') : '—';
+}
+function _agDiaMes(iso) { const [, m, d] = String(iso).split('-'); return `${d}/${m}`; }
+/* "01 e 02/12" para dois dias seguidos, "07 a 09/12" para faixa — como na arte. */
+function _agPeriodo(e) {
+  const [, ma, da] = e.data_inicio.split('-');
+  const [, mb, db] = e.data_fim.split('-');
+  if (e.data_inicio === e.data_fim) return `${da}/${ma}`;
+  const dias = Math.round((new Date(e.data_fim + 'T00:00:00') - new Date(e.data_inicio + 'T00:00:00')) / 86400000);
+  const sep = dias === 1 ? ' e ' : ' a ';
+  return ma === mb ? `${da}${sep}${db}/${mb}` : `${da}/${ma}${sep}${db}/${mb}`;
+}
+function _agRotuloMes(d) {
+  const s = d.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(' de ', ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/* ---- Ícones ----------------------------------------------------------------- */
+const AG_ICONES = {
+  sala: '<path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/><path d="M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v4H3z"/><path d="M5 17v2M19 17v2"/>',
+  quarto: '<path d="M3 19V6M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6"/><circle cx="7" cy="11.5" r="1.8"/>',
+  roupeiro: '<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M12 3v18M10 11v2M14 11v2"/>',
+  cozinha: '<rect x="3" y="12" width="18" height="8" rx="1"/><path d="M12 12v8M8.5 15h1M14.5 15h1"/><rect x="4" y="4" width="16" height="5" rx="1"/>',
+  cristaleira: '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M12 3v18M6 9.5h12M6 15h12"/>',
+  banheiro: '<path d="M4 12h16v2a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M6 12V6a2 2 0 0 1 4 0"/><path d="M8 19l-1 2M16 19l1 2"/>',
+  escritorio: '<path d="M3 9h18M5 9v11M19 9v11M13 9v6h6"/>',
+  modulo: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>'
+};
+function _agTipoAmbiente(amb) {
+  const n = _agNorm(amb);
+  if (/cozinha|balcao|gourmet|copa/.test(n)) return 'cozinha';
+  if (/crist|vitrine|adega|bar\b/.test(n)) return 'cristaleira';
+  if (/roupeiro|guarda|closet|armario/.test(n)) return 'roupeiro';
+  if (/quarto|cama|cabeceira|suite|dormit|berco/.test(n)) return 'quarto';
+  if (/sala|rack|painel|home|estar|tv\b/.test(n)) return 'sala';
+  if (/banh|lavabo/.test(n)) return 'banheiro';
+  if (/escrit|office|mesa|estudo/.test(n)) return 'escritorio';
+  return 'modulo';
+}
+function _agIcone(amb, cls = 'ag-ico') {
+  return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${AG_ICONES[_agTipoAmbiente(amb)]}</svg>`;
+}
+const AG_TIPO_ICONES = {
+  producao: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5l9 4.5 9-4.5"/>',
+  instalacao: '<path d="M4 6h11l2 2-2 2H4z"/><path d="M17 8h4"/><path d="M8 10v3h4v-3M9 13l-1 8h3l1-8"/>',
+  direcionamento: '<path d="M3 10.5v3a1 1 0 0 0 1 1h2.5L12 19V5L6.5 9.5H4a1 1 0 0 0-1 1z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6a8 8 0 0 1 0 12"/>',
+  medicao: '<rect x="2.5" y="8" width="19" height="8" rx="1"/><path d="M6.5 8v3M10.5 8v4M14.5 8v3M18.5 8v4"/>',
+  entrega: '<path d="M2 6h11v10H2z"/><path d="M13 9h4l4 4v3h-8"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  assistencia: '<path d="M14.7 6.3a4 4 0 0 0 5 5L11 20a2.1 2.1 0 0 1-3-3z"/><path d="M14.7 6.3L17 4l3 3-2.3 2.3"/>',
+  outro: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'
+};
+function _agTipoIcone(tipo, cls = 'ag-ico') {
+  return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${AG_TIPO_ICONES[tipo] || AG_TIPO_ICONES.outro}</svg>`;
+}
+/* Produção/instalação mostram o móvel; os demais, o ícone do tipo. */
+function _agIconeItem(e, cls = 'ag-ico') {
+  return AG_TIPOS_BASICOS.includes(e.tipo) ? _agIcone(e.ambiente, cls) : _agTipoIcone(e.tipo, cls);
+}
+
+/* ============================================================================
+   FLUXO OPERACIONAL
+   Cada projeto ativo cai numa fase pela etapa em que está (a em andamento ou,
+   sem ela, a próxima pendente). Etapa do catálogo usa a stage_key; etapa
+   digitada à mão é classificada pelo nome — o que não for reconhecido conta
+   como produção, que é onde mora a maioria dos nomes livres ("Rack",
+   "Porta livros", "Correção aéreo").
+   ========================================================================== */
+const FX_FASES = [
+  { id: 'preparacao', nome: 'Preparação' },
+  { id: 'producao', nome: 'Produção' },
+  { id: 'conferencia', nome: 'Conferência' },
+  { id: 'expedicao', nome: 'Expedição' },
+  { id: 'instalacao', nome: 'Instalação' },
+  { id: 'entrega', nome: 'Entrega final' }
+];
+const FX_ICONES = {
+  preparacao: '<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
+  producao: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5l9 4.5 9-4.5"/>',
+  conferencia: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
+  expedicao: '<path d="M2 6h11v10H2z"/><path d="M13 9h4l4 4v3h-8"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  instalacao: '<path d="M4 6h11l2 2-2 2H4z"/><path d="M17 8h4"/><path d="M8 10v3h4v-3M9 13l-1 8h3l1-8"/>',
+  entrega: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/>'
+};
+function _fxIcone(fase, cls = 'fx-ico') {
+  return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${FX_ICONES[fase] || FX_ICONES.producao}</svg>`;
+}
+const _FX_POR_CHAVE = {
+  conferencia_inicial: 'preparacao', medicao_tecnica: 'preparacao', engenharia_detalhamento: 'preparacao',
+  revisao_interna: 'preparacao', aprovacao_cliente: 'preparacao', levantamento_materiais: 'preparacao',
+  compra_separacao: 'preparacao', preparacao_producao: 'preparacao',
+  corte_seccionamento: 'producao', corte_cnc: 'producao', furacao_usinagem: 'producao',
+  laminacao_revestimento: 'producao', fita_borda: 'producao', preparacao_pecas: 'producao',
+  pre_montagem: 'producao', montagem_final: 'producao', acabamento_finalizacao: 'producao',
+  conferencia_qualidade: 'conferencia', embalagem_expedicao: 'expedicao', instalacao: 'instalacao',
+  conferencia_pos_instalacao: 'entrega', pendencias_ajustes: 'entrega', projeto_concluido: 'entrega'
+};
+function _fxFaseDaEtapa(t) {
+  if (t && _FX_POR_CHAVE[t.stage_key]) return _FX_POR_CHAVE[t.stage_key];
+  const n = _agNorm(t && t.name);
+  if (/pos.?instala/.test(n)) return 'entrega';
+  if (/medi(c|ç)?ao|medicao|aprova|projeto 3d|levantament|compra|recebimento|plano de corte|orcament|conferencia inicial|engenharia|detalhamento|revisao/.test(n)) return 'preparacao';
+  if (/conferencia|qualidade/.test(n)) return 'conferencia';
+  if (/embala|expedi|carreg|transport/.test(n)) return 'expedicao';
+  if (/instal|instac/.test(n)) return 'instalacao';
+  if (/entrega|midia|pendenc|ajustes? fina|conclu/.test(n)) return 'entrega';
+  return 'producao';
+}
+function _fxEtapaAtual(p) {
+  const ap = (p.tasks || []).filter(t => t.is_applicable !== false && t.status !== 'not_applicable');
+  const ord = (a, b) => (a.order ?? 999) - (b.order ?? 999);
+  return ap.filter(t => t.status === 'in_progress').sort(ord)[0]
+      || ap.filter(t => t.status === 'pending').sort(ord)[0]
+      || null;
+}
+function _fxDiasPara(iso) {
+  if (!iso) return null;
+  return Math.round((new Date(String(iso).slice(0, 10) + 'T00:00:00') - _startOfDay(new Date())) / 86400000);
+}
+/* Projetos ainda no fluxo, com fase, etapa atual e sinais de urgência. */
+function _fxProjetos() {
+  const hoje = _agHoje();
+  return projetosVivos().filter(p => p.status !== 'concluido').map(p => {
+    const etapa = _fxEtapaAtual(p);
+    const temEtapas = (p.tasks || []).some(t => t.is_applicable !== false && t.status !== 'not_applicable');
+    if (!etapa && temEtapas) return null;                       // tudo feito: saiu do fluxo
+    const etapasAtrasadas = (p.tasks || []).filter(t =>
+      t.is_applicable !== false && t.status !== 'completed' && t.status !== 'not_applicable' && t.prazo && t.prazo < hoje).length;
+    const diasEntrega = _fxDiasPara(p.prazo);
+    const agendaHoje = agendaOperacional.filter(e => e.projeto_id === p.id && e.data_inicio <= hoje && e.data_fim >= hoje);
+    return {
+      p, etapa, fase: etapa ? _fxFaseDaEtapa(etapa) : 'preparacao',
+      etapasAtrasadas, diasEntrega, agendaHoje,
+      atrasado: etapasAtrasadas > 0 || (diasEntrega !== null && diasEntrega < 0)
+    };
+  }).filter(Boolean).sort((a, b) =>
+    (b.atrasado - a.atrasado) ||
+    ((b.agendaHoje.length > 0) - (a.agendaHoje.length > 0)) ||
+    (((b.etapa && b.etapa.status === 'in_progress') ? 1 : 0) - ((a.etapa && a.etapa.status === 'in_progress') ? 1 : 0)) ||
+    ((a.diasEntrega ?? 9999) - (b.diasEntrega ?? 9999)));
+}
+function _fxPrazoTxt(dias) {
+  if (dias === null) return 'Sem data de entrega';
+  if (dias < 0) return `Entrega atrasada ${-dias}d`;
+  if (dias === 0) return 'Entrega hoje';
+  if (dias === 1) return 'Entrega amanhã';
+  return `Entrega em ${dias}d`;
+}
+
+/* ============================================================================
+   MEU DIA — seções novas (Hoje, Fluxo, Agenda, Projetos)
+   Chamadas de dentro do renderChao, protegidas por try/catch: um erro aqui não
+   derruba o resto da tela.
+   ========================================================================== */
+let mdVisao = 'projetos';           // 'projetos' | 'etapas' | 'quadro'
+let mdFaseFiltro = null;
+let mdAvulsasTodas = false;
+
+function _md2Render() {
+  if (!document.getElementById('md2-projetos')) return;
+  _md2RenderHoje();
+  _md2RenderFluxo();
+  _md2RenderAgenda();
+  _md2RenderProjetos();
+  _md2RenderFiltrosAtivos();
+  _md2SincronizarVisao();
+}
+
+function _md2RenderHoje() {
+  ['producao', 'instalacao'].forEach(tipo => {
+    const el = document.getElementById(`md2-hoje-${tipo}`);
+    if (!el) return;
+    const hoje = _agDoDia(tipo);
+    if (!hoje.length) {
+      const prox = _agProximo(tipo);
+      el.innerHTML = `<p class="md2-hoje-vazio">Nada agendado para hoje.</p>` + (prox
+        ? `<button type="button" class="md2-hoje-prox" onclick="abrirAgendamento(null, '${_esc(prox.id)}')">Próximo: <b>${_esc(_agPrincipal(prox))}</b> · ${_esc(_agDetalhe(prox) || '—')} · ${_esc(_agPeriodo(prox))}</button>`
+        : '');
+      return;
+    }
+    el.innerHTML = hoje.map(e => `
+      <button type="button" class="md2-hoje-item${e.prioridade === 'alta' ? ' is-alta' : ''}" onclick="abrirAgendamento(null, '${_esc(e.id)}')">
+        ${_agIconeItem(e, 'md2-hoje-ico')}
+        <span class="md2-hoje-txt">
+          <span class="md2-hoje-nome">${_esc(_agPrincipal(e))} <span class="md2-hoje-amb">· ${_esc(_agDetalhe(e) || '—')}</span></span>
+          <span class="md2-hoje-meta">${_esc(e.equipe || 'Equipe a definir')}${_agHora(e) ? ` · ${_agHora(e)}` : ''} · ${e.data_fim === _agHoje() ? 'termina hoje' : `até ${_agDiaMes(e.data_fim)}`}</span>
+        </span>
+      </button>`).join('');
+  });
+
+  // Direcionamentos e avisos de hoje (visitas, entregas, assistência, outros).
+  const lista = document.getElementById('md2-direc-lista');
+  if (!lista) return;
+  const avisos = _agAvisosDoDia();
+  if (!avisos.length) {
+    lista.innerHTML = `<p class="md2-hoje-vazio">Nenhum direcionamento ou aviso para hoje.</p>`;
+    return;
+  }
+  lista.innerHTML = avisos.map(e => {
+    const meta = [
+      e.tipo !== 'direcionamento' ? AG_TIPOS[e.tipo] : '',
+      e.equipe ? (e.tipo === 'direcionamento' ? `Para ${e.equipe}` : e.equipe) : '',
+      _agHora(e),
+      _agDetalhe(e)
+    ].filter(Boolean).join(' · ');
+    return `
+      <button type="button" class="md2-direc-item${e.prioridade === 'alta' ? ' is-alta' : ''}" onclick="abrirAgendamento(null, '${_esc(e.id)}')">
+        ${_agTipoIcone(e.tipo, 'md2-direc-ico')}
+        <span class="md2-direc-txt">
+          <span class="md2-direc-tit">${_esc(_agPrincipal(e))}</span>
+          ${meta ? `<span class="md2-direc-meta">${_esc(meta)}</span>` : ''}
+          ${e.observacao ? `<span class="md2-direc-obs">${_esc(e.observacao)}</span>` : ''}
+        </span>
+        ${e.prioridade === 'alta' ? '<span class="md2-direc-selo">Prioridade</span>' : ''}
+      </button>`;
+  }).join('');
+}
+
+function _md2RenderFluxo() {
+  const el = document.getElementById('md2-fluxo');
+  if (!el) return;
+  const itens = _fxProjetos();
+  el.innerHTML = FX_FASES.map(f => {
+    const naFase = itens.filter(x => x.fase === f.id);
+    const nomes = naFase.map(x => _agNomeCurto(x.p.cliente));
+    const quem = nomes.length ? nomes.slice(0, 3).join(', ') + (nomes.length > 3 ? ` +${nomes.length - 3}` : '') : '—';
+    const ativo = mdFaseFiltro === f.id;
+    return `<li class="md2-fase-li">
+      <button type="button" class="md2-fase${ativo ? ' is-active' : ''}${naFase.length ? ' has-count' : ''}" onclick="filtrarPorFase('${f.id}')" aria-pressed="${ativo}">
+        <span class="md2-fase-topo">${_fxIcone(f.id, 'md2-fase-ico')}<span class="md2-fase-num">${naFase.length}</span></span>
+        <span class="md2-fase-nome">${f.nome}</span>
+        <span class="md2-fase-quem" title="${_esc(nomes.join(', '))}">${_esc(quem)}</span>
+      </button>
+    </li>`;
+  }).join('');
+  const hint = document.getElementById('md2-fluxo-hint');
+  if (hint) hint.textContent = `${itens.length} ${itens.length === 1 ? 'projeto' : 'projetos'} no fluxo · toque numa fase para filtrar`;
+}
+
+const AG_GRUPOS = [
+  { id: 'producao', nome: 'Produção', tipos: ['producao'], icone: 'producao', fixo: true,
+    cab: ['Período', 'Cliente', 'Ambiente', 'Equipe'] },
+  { id: 'instalacao', nome: 'Instalação', tipos: ['instalacao'], icone: 'instalacao', fixo: true,
+    cab: ['Período', 'Cliente', 'Ambiente', 'Equipe'] },
+  { id: 'direcionamento', nome: 'Direcionamentos', tipos: ['direcionamento'], icone: 'direcionamento',
+    cab: ['Período', 'Direcionamento', 'Relacionado a', 'Para quem'] },
+  { id: 'outros', nome: 'Visitas, entregas e outros', tipos: AG_TIPOS_OUTROS, icone: 'outro',
+    cab: ['Período', 'Cliente / título', 'Tipo · detalhe', 'Equipe'] }
+];
+
+function _md2RenderAgenda() {
+  const lista = document.getElementById('ag-lista');
+  if (!lista) return;
+  const rot = document.getElementById('ag-mes-rotulo');
+  if (rot) rot.textContent = _agRotuloMes(agMesRef);
+  document.querySelectorAll('.ag-filtro-btn').forEach(b => b.classList.toggle('is-active', b.dataset.agFiltro === agFiltro));
+
+  // Aviso de armazenamento — é o que separa "funciona" de "funciona na TV".
+  const aviso = document.getElementById('ag-aviso');
+  const locais = agModo === 'banco' ? _agLer(AG_LOCAL_KEY).length : 0;
+  let avisoHtml = '';
+  if (agModo === 'local') {
+    avisoHtml = `<strong>Agenda salva só neste aparelho.</strong> Para a TV do galpão e os outros aparelhos verem, aplique a migração <code>2026-12-12-agenda-operacional.sql</code> no Supabase.`;
+  } else if (agFalhaRede) {
+    avisoHtml = `<strong>Sem conexão com o banco.</strong> Mostrando a última cópia salva neste aparelho.`;
+  } else if (locais) {
+    avisoHtml = `<strong>${locais} ${locais === 1 ? 'agendamento ficou' : 'agendamentos ficaram'} só neste aparelho</strong> (criados antes da migração). <button type="button" class="md-link-btn" onclick="enviarAgendaLocalParaBanco()">Enviar para o banco</button>`;
+  } else if (!agFlexivel) {
+    avisoHtml = `<strong>Direcionamentos, visitas, entregas e itens livres</strong> ficam disponíveis depois da migração <code>2026-12-12b-agenda-flexivel.sql</code> no Supabase. Produção e instalação já funcionam.`;
+  }
+  if (aviso) { aviso.hidden = !avisoHtml; aviso.innerHTML = avisoHtml; }
+
+  const y = agMesRef.getFullYear(), m = agMesRef.getMonth();
+  const ini = `${y}-${String(m + 1).padStart(2, '0')}-01`;
+  const fim = `${y}-${String(m + 1).padStart(2, '0')}-${String(new Date(y, m + 1, 0).getDate()).padStart(2, '0')}`;
+  const doMes = agendaOperacional.filter(e => e.data_inicio <= fim && e.data_fim >= ini);
+
+  if (!agendaOperacional.length) {
+    lista.innerHTML = `
+      <div class="ag-vazio">
+        <p>A agenda ainda está vazia. Cadastre produções, instalações, visitas, entregas e direcionamentos — com ou sem projeto.</p>
+        <div class="ag-vazio-acoes">
+          <button type="button" class="btn btn-primary" onclick="abrirAgendamento()">+ Agendar</button>
+          <button type="button" class="btn btn-secondary" onclick="carregarExemploAgenda()">Usar a agenda de dezembro da arte</button>
+        </div>
+      </div>`;
+    return;
+  }
+
+  const grupos = agFiltro === 'tudo' ? AG_GRUPOS : AG_GRUPOS.filter(g => g.id === agFiltro);
+  const html = grupos.map(g => {
+    const linhas = doMes.filter(e => g.tipos.includes(e.tipo));
+    // Em "Tudo", produção e instalação aparecem sempre; os demais só se houver itens.
+    if (agFiltro === 'tudo' && !g.fixo && !linhas.length) return '';
+    const corpo = linhas.length ? linhas.map(e => {
+      const est = _agEstado(e);
+      const p = _agProjeto(e);
+      const detalhe = g.id === 'outros' ? [AG_TIPOS[e.tipo], _agDetalhe(e)].filter(Boolean).join(' · ') : _agDetalhe(e);
+      return `
+        <button type="button" class="ag-linha is-${est}${e.prioridade === 'alta' ? ' is-alta' : ''}" onclick="abrirAgendamento(null, '${_esc(e.id)}')">
+          <span class="ag-periodo">${_esc(_agPeriodo(e))}${_agHora(e) ? `<small>${_agHora(e)}</small>` : ''}</span>
+          <span class="ag-cliente" title="${_esc(_agPrincipal(e))}">${_esc(_agPrincipal(e))}${p && e.tipo !== 'direcionamento' ? `<small>${_esc(p.codigo || '')}</small>` : ''}</span>
+          <span class="ag-amb">${_agIconeItem(e)}<span>${_esc(detalhe || '—')}</span></span>
+          <span class="ag-equipe">${_esc(e.equipe || '—')}</span>
+          <span class="ag-estado">${est === 'hoje' ? '<span class="ag-badge-hoje">Hoje</span>' : est === 'passado' ? 'Feito' : ''}</span>
+        </button>`;
+    }).join('') : `<p class="ag-grupo-vazio">Nada em ${g.nome.toLowerCase()} neste mês.</p>`;
+    return `
+      <div class="ag-grupo" data-grupo="${g.id}">
+        ${agFiltro === 'tudo' ? `<h3 class="ag-grupo-titulo">${_agTipoIcone(g.icone, 'ag-grupo-ico')}${g.nome}</h3>` : ''}
+        <div class="ag-cabecalho" aria-hidden="true">${g.cab.map(c => `<span>${c}</span>`).join('')}<span></span></div>
+        ${corpo}
+      </div>`;
+  }).join('');
+  lista.innerHTML = html || `<p class="ag-grupo-vazio">Nada neste mês.</p>`;
+}
+
+function _md2RenderProjetos() {
+  const el = document.getElementById('md2-projetos');
+  if (!el) return;
+  let itens = _fxProjetos();
+  if (mdFaseFiltro) itens = itens.filter(x => x.fase === mdFaseFiltro);
+  if (!itens.length) {
+    el.innerHTML = `<div class="md-foco-empty">${mdFaseFiltro ? 'Nenhum projeto nesta fase agora.' : 'Nenhum projeto em execução.'}</div>`;
+    return;
+  }
+  el.innerHTML = itens.map(({ p, etapa, fase, etapasAtrasadas, diasEntrega, agendaHoje, atrasado }) => {
+    const faseNome = (FX_FASES.find(f => f.id === fase) || {}).nome || '';
+    const acao = !etapa ? `<button type="button" class="btn btn-secondary" onclick="abrirProjeto('${p.id}')">Abrir projeto</button>`
+      : etapa.status === 'in_progress'
+        ? `<button type="button" class="btn btn-primary" onclick="alterarStatusTarefa('${p.id}', '${etapa.id}', 'completed')">Concluir etapa</button>`
+        : `<button type="button" class="btn btn-secondary" onclick="alterarStatusTarefa('${p.id}', '${etapa.id}', 'in_progress')">Iniciar etapa</button>`;
+    const detalhe = etapa ? `<button type="button" class="btn btn-ghost" onclick="abrirDetalheTarefa('${p.id}', '${etapa.id}')">Detalhes</button>` : '';
+    const chips = [
+      etapasAtrasadas ? `<span class="md2-chip is-late">${etapasAtrasadas} ${etapasAtrasadas === 1 ? 'etapa atrasada' : 'etapas atrasadas'}</span>` : '',
+      ...agendaHoje.map(e => `<span class="md2-chip is-agenda">${AG_TIPOS[e.tipo]} hoje · ${_esc(e.equipe || 'equipe a definir')}</span>`)
+    ].filter(Boolean).join('');
+    const prog = Math.max(0, Math.min(100, Number(p.progresso) || 0));
+    return `
+      <article class="md2-proj${atrasado ? ' is-late' : ''}">
+        <div class="md2-proj-topo">
+          <span class="md2-chip is-fase">${_fxIcone(fase, 'md2-chip-ico')}${faseNome}</span>
+          <span class="md2-proj-cod">${_esc(p.codigo || '')}</span>
+        </div>
+        <button type="button" class="md2-proj-nome" onclick="abrirProjeto('${p.id}')" title="Abrir projeto">${_esc(p.cliente || 'Sem cliente')}</button>
+        <div class="md2-proj-etapa">
+          ${etapa
+            ? `<span class="md2-dot ${etapa.status === 'in_progress' ? 'is-andamento' : ''}" aria-hidden="true"></span><span>${etapa.status === 'in_progress' ? 'Em andamento' : 'Próxima'}: <b>${_esc(etapa.name)}</b>${etapa.ambiente ? ` · ${_esc(etapa.ambiente)}` : ''}</span>`
+            : '<span>Sem etapas cadastradas</span>'}
+        </div>
+        <div class="md2-barra" role="img" aria-label="${prog}% concluído"><span style="width:${prog}%"></span></div>
+        <div class="md2-proj-meta"><span>${prog}%</span><span class="${diasEntrega !== null && diasEntrega < 0 ? 'is-late' : ''}">${_fxPrazoTxt(diasEntrega)}</span></div>
+        ${chips ? `<div class="md2-chips">${chips}</div>` : ''}
+        <div class="md2-proj-acoes">${acao}${detalhe}</div>
+      </article>`;
+  }).join('');
+}
+
+function _md2RenderFiltrosAtivos() {
+  const el = document.getElementById('md2-filtros-ativos');
+  if (!el) return;
+  const rotStatus = { atrasadas: 'Etapas atrasadas', hoje: 'Vencem hoje', andamento: 'Em andamento', concluidas: 'Concluídas hoje', alta: 'Alta prioridade' };
+  const chips = [];
+  if (mdFaseFiltro && mdVisao === 'projetos') {
+    const f = FX_FASES.find(x => x.id === mdFaseFiltro);
+    chips.push(`<button type="button" class="md2-filtro-chip" onclick="filtrarPorFase(null)">Fase: ${f ? f.nome : ''} <span aria-hidden="true">×</span><span class="sr-only">limpar</span></button>`);
+  }
+  if (mdStatusFilter && mdVisao === 'etapas') {
+    chips.push(`<button type="button" class="md2-filtro-chip" onclick="mdFiltrarEtapas(null)">${rotStatus[mdStatusFilter] || mdStatusFilter} <span aria-hidden="true">×</span><span class="sr-only">limpar</span></button>`);
+  }
+  el.hidden = !chips.length;
+  el.innerHTML = chips.join('');
+}
+
+function _md2SincronizarVisao() {
+  document.querySelectorAll('.md-visao-btn').forEach(b => b.classList.toggle('is-active', b.dataset.mdVisao === mdVisao));
+  document.querySelectorAll('[data-visao-pane]').forEach(p => { p.hidden = p.dataset.visaoPane !== mdVisao; });
+}
+
+function setMdVisao(v) {
+  mdVisao = v;
+  _md2SincronizarVisao();
+  _md2RenderFiltrosAtivos();
+  if (v === 'quadro') _sincronizarBotaoExpandir();
+}
+window.setMdVisao = setMdVisao;
+
+function _md2RolarParaExec() {
+  const alvo = document.getElementById('md2-exec');
+  if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* Linha do cartão Atenção: liga/desliga o recorte e leva para a lista de etapas. */
+function mdFiltrarEtapas(f) {
+  if (f === null) { if (mdStatusFilter) setMdStatusFilter(mdStatusFilter); return; }
+  setMdStatusFilter(f);
+  if (mdStatusFilter) { mdVisao = 'etapas'; _md2SincronizarVisao(); _md2RenderFiltrosAtivos(); _md2RolarParaExec(); }
+}
+window.mdFiltrarEtapas = mdFiltrarEtapas;
+
+function filtrarPorFase(f) {
+  mdFaseFiltro = f && mdFaseFiltro !== f ? f : null;
+  mdVisao = 'projetos';
+  renderChao();
+  if (mdFaseFiltro) _md2RolarParaExec();
+}
+window.filtrarPorFase = filtrarPorFase;
+
+function alternarAvulsasTodas() { mdAvulsasTodas = !mdAvulsasTodas; renderChao(); }
+window.alternarAvulsasTodas = alternarAvulsasTodas;
+
+function agNavegarMes(delta) { agMesRef = new Date(agMesRef.getFullYear(), agMesRef.getMonth() + delta, 1); _md2RenderAgenda(); }
+function agIrParaHoje() { const d = new Date(); agMesRef = new Date(d.getFullYear(), d.getMonth(), 1); _md2RenderAgenda(); }
+function agFiltrar(f) { agFiltro = f; _md2RenderAgenda(); }
+window.agNavegarMes = agNavegarMes;
+window.agIrParaHoje = agIrParaHoje;
+window.agFiltrar = agFiltrar;
+
+/* ---- Modal de agendamento --------------------------------------------------- */
+function abrirAgendamento(tipo = null, id = null) {
+  const modal = document.getElementById('modal-agendamento');
+  if (!modal) return;
+  const e = id ? agendaOperacional.find(x => x.id === id) : null;
+  if (id && !e) { showToast('Agendamento não encontrado — a agenda pode ter sido atualizada.'); return; }
+
+  document.getElementById('ag-modal-titulo').textContent = e ? 'Editar item da agenda' : 'Novo item na agenda';
+  document.getElementById('ag-id').value = e ? e.id : '';
+  const filtroComoTipo = { producao: 'producao', instalacao: 'instalacao', direcionamento: 'direcionamento', outros: 'medicao' }[agFiltro];
+  let tipoSel = e ? e.tipo : (tipo || filtroComoTipo || 'producao');
+  if (!_agPodeFlexivel() && !AG_TIPOS_BASICOS.includes(tipoSel)) tipoSel = 'producao';
+
+  // Sem a migração 2026-12-12b, só os dois tipos básicos ficam habilitados.
+  const flex = _agPodeFlexivel();
+  document.querySelectorAll('input[name="ag-tipo"]').forEach(r => {
+    r.checked = r.value === tipoSel;
+    r.disabled = !flex && !AG_TIPOS_BASICOS.includes(r.value);
+    r.closest('.ag-tipo-opcao')?.classList.toggle('is-off', r.disabled);
+  });
+  document.getElementById('ag-aviso-migracao').hidden = flex;
+  ['ag-titulo-campo', 'ag-hora-campo', 'ag-destaque'].forEach(i => { document.getElementById(i).hidden = !flex; });
+
+  const hoje = _agHoje();
+  document.getElementById('ag-inicio').value = e ? e.data_inicio : hoje;
+  document.getElementById('ag-fim').value = e ? e.data_fim : hoje;
+  document.getElementById('ag-fim').min = document.getElementById('ag-inicio').value;
+  document.getElementById('ag-hora').value = e ? _agHora(e) : '';
+  document.getElementById('ag-titulo').value = e ? (e.titulo || '') : '';
+  document.getElementById('ag-alta').checked = !!(e && e.prioridade === 'alta');
+
+  // Projeto: opcional. Ativos primeiro; o vinculado entra mesmo se arquivado.
+  const sel = document.getElementById('ag-projeto');
+  const opcoes = projetosVivos().filter(p => p.status !== 'concluido');
+  if (e && e.projeto_id && !opcoes.some(p => p.id === e.projeto_id)) {
+    const vinc = projetos.find(p => p.id === e.projeto_id);
+    if (vinc) opcoes.push(vinc);
+  }
+  opcoes.sort((a, b) => String(a.cliente || '').localeCompare(String(b.cliente || ''), 'pt-BR'));
+  sel.innerHTML = `<option value="">Sem projeto</option>` +
+    opcoes.map(p => `<option value="${p.id}">${_esc(p.cliente || 'Sem cliente')}${p.codigo ? ` · ${_esc(p.codigo)}` : ''}</option>`).join('');
+  sel.value = e && e.projeto_id && opcoes.some(p => p.id === e.projeto_id) ? e.projeto_id : '';
+  document.getElementById('ag-cliente').value = e && !sel.value ? (e.cliente || '') : '';
+  agTrocarProjeto();
+
+  document.getElementById('ag-ambiente').value = e ? (e.ambiente || '') : '';
+  document.getElementById('ag-equipe').value = e ? (e.equipe || '') : '';
+  document.getElementById('ag-obs').value = e ? (e.observacao || '') : '';
+
+  // Sugestões: o que já foi usado + nomes da equipe cadastrada.
+  const unicos = arr => [...new Set(arr.map(s => String(s || '').trim()).filter(Boolean))];
+  const ambientes = unicos(['Cozinha', 'Sala', 'Quarto', 'Roupeiro', 'Closet', 'Cristaleira', 'Banheiro', 'Escritório', 'Lavanderia', 'Área gourmet', ...agendaOperacional.map(x => x.ambiente)]);
+  const equipe = typeof colaboradores !== 'undefined' ? colaboradores.filter(c => c.ativo !== false).map(c => String(c.nome || '').split(' ')[0]) : [];
+  const equipes = unicos(['Toda a equipe', ...agendaOperacional.map(x => x.equipe), ...equipe]);
+  document.getElementById('ag-ambientes-lista').innerHTML = ambientes.map(a => `<option value="${_esc(a)}"></option>`).join('');
+  document.getElementById('ag-equipes-lista').innerHTML = equipes.map(a => `<option value="${_esc(a)}"></option>`).join('');
+
+  document.getElementById('ag-excluir').hidden = !e;
+  document.getElementById('ag-duplicar').hidden = !e;
+  const erro = document.getElementById('ag-erro');
+  erro.hidden = true; erro.textContent = '';
+  agTrocarTipo();
+  modal.classList.add('open');
+  setTimeout(() => document.getElementById(tipoSel === 'direcionamento' && !e ? 'ag-titulo' : e ? 'ag-equipe' : 'ag-inicio')?.focus(), 60);
+}
+window.abrirAgendamento = abrirAgendamento;
+
+/* Os rótulos acompanham o tipo: no direcionamento o texto é o principal,
+   "Equipe" vira "Para quem" e o ambiente sai. */
+function agTrocarTipo() {
+  const tipo = (document.querySelector('input[name="ag-tipo"]:checked') || {}).value || 'producao';
+  const dir = tipo === 'direcionamento';
+  const basico = AG_TIPOS_BASICOS.includes(tipo);
+  document.getElementById('ag-titulo-rotulo').innerHTML = dir
+    ? 'Direcionamento'
+    : 'Título <span class="ag-opcional">(opcional)</span>';
+  document.getElementById('ag-titulo').placeholder = dir
+    ? 'Ex.: Priorizar a cozinha do Harley antes do roupeiro'
+    : basico ? 'Ex.: Módulos superiores' : 'Ex.: Buscar medidas do closet';
+  document.getElementById('ag-ambiente-campo').hidden = dir;
+  document.getElementById('ag-equipe-rotulo').textContent = dir ? 'Para quem' : 'Equipe';
+  document.getElementById('ag-equipe').placeholder = dir ? 'Ex.: Toda a equipe' : 'Ex.: Jhonata e Élida';
+  document.getElementById('ag-projeto-rotulo').innerHTML = dir
+    ? 'Relacionado ao projeto <span class="ag-opcional">(opcional)</span>'
+    : 'Projeto <span class="ag-opcional">(opcional)</span>';
+}
+window.agTrocarTipo = agTrocarTipo;
+
+function fecharAgendamento() { document.getElementById('modal-agendamento')?.classList.remove('open'); }
+window.fecharAgendamento = fecharAgendamento;
+
+/* Duplicar: mesmo conteúdo, vira item novo — basta ajustar as datas. */
+function duplicarAgendamento() {
+  document.getElementById('ag-id').value = '';
+  document.getElementById('ag-modal-titulo').textContent = 'Novo item (cópia)';
+  document.getElementById('ag-excluir').hidden = true;
+  document.getElementById('ag-duplicar').hidden = true;
+  showToast('Cópia pronta — ajuste as datas e salve.');
+  document.getElementById('ag-inicio').focus();
+}
+window.duplicarAgendamento = duplicarAgendamento;
+
+
+function agTrocarProjeto() {
+  const temProjeto = !!document.getElementById('ag-projeto').value;
+  document.getElementById('ag-cliente-campo').hidden = temProjeto;
+}
+window.agTrocarProjeto = agTrocarProjeto;
+
+/* Fim acompanha o início enquanto ficar antes dele — evita período invertido. */
+function agAjustarFim() {
+  const ini = document.getElementById('ag-inicio').value;
+  const fimEl = document.getElementById('ag-fim');
+  if (ini && (!fimEl.value || fimEl.value < ini)) fimEl.value = ini;
+  fimEl.min = ini || '';
+}
+window.agAjustarFim = agAjustarFim;
+
+async function salvarAgendamento() {
+  const erro = document.getElementById('ag-erro');
+  const mostrarErro = msg => { erro.textContent = msg; erro.hidden = false; };
+  const projetoId = document.getElementById('ag-projeto').value || null;
+  const p = projetoId ? projetos.find(x => x.id === projetoId) : null;
+  const item = {
+    id: document.getElementById('ag-id').value || null,
+    tipo: (document.querySelector('input[name="ag-tipo"]:checked') || {}).value || 'producao',
+    data_inicio: document.getElementById('ag-inicio').value,
+    data_fim: document.getElementById('ag-fim').value,
+    hora: document.getElementById('ag-hora').value || null,
+    titulo: document.getElementById('ag-titulo').value,
+    projeto_id: projetoId,
+    cliente: p ? p.cliente : document.getElementById('ag-cliente').value,
+    ambiente: document.getElementById('ag-ambiente-campo').hidden ? '' : document.getElementById('ag-ambiente').value,
+    equipe: document.getElementById('ag-equipe').value,
+    observacao: document.getElementById('ag-obs').value,
+    prioridade: document.getElementById('ag-alta').checked ? 'alta' : 'normal'
+  };
+  if (!item.data_inicio) return mostrarErro('Informe a data de início.');
+  if (item.data_fim && item.data_fim < item.data_inicio) return mostrarErro('O fim não pode ser antes do início.');
+  if (!_agPodeFlexivel() && !AG_TIPOS_BASICOS.includes(item.tipo)) return mostrarErro('Este tipo depende da migração 2026-12-12b no Supabase.');
+  if (item.tipo === 'direcionamento' && !String(item.titulo || '').trim()) return mostrarErro('Escreva o direcionamento.');
+  if (!item.projeto_id && !String(item.cliente || '').trim() && !String(item.titulo || '').trim()) {
+    return mostrarErro(_agPodeFlexivel() ? 'Escolha um projeto, digite o cliente ou dê um título.' : 'Escolha um projeto ou digite o nome do cliente.');
+  }
+
+  const btn = document.getElementById('ag-salvar');
+  btn.disabled = true;
+  const { error } = await _agPersistir(item);
+  btn.disabled = false;
+  if (error) return mostrarErro('Não deu para salvar: ' + (error.message || 'erro desconhecido'));
+
+  // Leva a agenda para o mês do que acabou de ser salvo.
+  const [yy, mm] = item.data_inicio.split('-').map(Number);
+  agMesRef = new Date(yy, mm - 1, 1);
+  fecharAgendamento();
+  renderChao();
+  showToast(item.id ? 'Item atualizado.' : `${AG_TIPOS[item.tipo]} adicionado à agenda.`);
+}
+window.salvarAgendamento = salvarAgendamento;
+
+async function excluirAgendamento() {
+  const id = document.getElementById('ag-id').value;
+  if (!id) return;
+  const e = agendaOperacional.find(x => x.id === id);
+  const desc = e ? `${AG_TIPOS[e.tipo]} de ${_agPrincipal(e)} (${_agPeriodo(e)})` : 'este agendamento';
+  if (!confirm(`Excluir ${desc}? Não dá para desfazer.`)) return;
+  const { error } = await _agRemover(id);
+  if (error) { showToast('Não deu para excluir: ' + error.message); return; }
+  fecharAgendamento();
+  renderChao();
+  showToast('Agendamento excluído.');
+}
+window.excluirAgendamento = excluirAgendamento;
+
+/* ============================================================================
+   MODO TV — tela do galpão
+   Pensado para ficar ligado o dia todo, sem ninguém mexer:
+     · letra dimensionada pela largura da tela (720p, 1080p e 4K);
+     · topo e rodapé fixos (hoje + fluxo); o meio alterna entre a agenda e os
+       projetos em execução, paginando quando não cabe;
+     · dados atualizam sozinhos (tempo real + recarga a cada 2 min) e a página
+       recarrega inteira a cada 6 h na TV dedicada, para pegar versão nova;
+     · pede para a tela não apagar (Wake Lock), esconde o cursor parado e
+       desloca o conteúdo 1–2 px de tempos em tempos contra marca na tela.
+   Parâmetros na URL: ?tv=1 abre direto; &rotacao=45 muda o tempo de cada
+   tela em segundos (0 desliga a alternância).
+   ========================================================================== */
+let _tvAtivo = false;
+let _tvKiosk = false;
+let _tvTela = 0;
+let _tvPagina = 0;
+let _tvTimers = [];
+let _tvWakeLock = null;
+let _tvUltimaAtualizacao = null;
+let _tvRotacao = 30;
+let _tvTick = 0;              // conta as trocas: alterna também as páginas da faixa de avisos
+let _tvTrocaTimer = null;
+let _tvUltimaTroca = 0;       // para a barra de progresso continuar de onde estava após um redesenho
+const TV_AVISOS_POR_PAGINA = 3;   // uma linha só: a faixa não pode roubar a altura da agenda
+
+function _tvParamAtivo() {
+  try {
+    const q = new URLSearchParams(location.search);
+    return q.get('tv') === '1' || q.has('tv') && q.get('tv') !== '0';
+  } catch { return false; }
+}
+
+function verificarModoTV() {
+  if (document.body.classList.contains('is-colaborador')) return false;
+  if (!_tvParamAtivo()) return false;
+  entrarModoTV({ kiosk: true });
+  return true;
+}
+
+function abrirModoTV() {
+  entrarModoTV({ kiosk: false });
+  tvAlternarTelaCheia(true);
+}
+window.abrirModoTV = abrirModoTV;
+
+function entrarModoTV({ kiosk = false } = {}) {
+  if (_tvAtivo) return;
+  _tvAtivo = true;
+  _tvKiosk = kiosk;
+  _tvTela = 0;
+  _tvPagina = 0;
+  try {
+    const r = parseInt(new URLSearchParams(location.search).get('rotacao'), 10);
+    _tvRotacao = Number.isFinite(r) && r >= 0 ? r : 30;
+  } catch { _tvRotacao = 30; }
+
+  document.body.classList.add('is-tv');
+  const root = document.getElementById('tv-root');
+  root.hidden = false;
+  if (kiosk) document.title = 'Alpha · TV do galpão';
+  _tvUltimaAtualizacao = new Date();
+  renderTV();
+
+  const t = (fn, ms) => _tvTimers.push(setInterval(fn, ms));
+  t(_tvRelogio, 1000);
+  t(() => renderTV(), 60000);                        // virada do dia, "hoje", estado da conexão
+  _tvAgendarTroca();
+  t(_tvAtualizarDados, 120000);
+  t(_tvAntiMarca, 240000);
+  if (kiosk) {
+    _tvTimers.push(setTimeout(function recarregar() {
+      if (navigator.onLine) location.reload();
+      else _tvTimers.push(setTimeout(recarregar, 600000));
+    }, 6 * 3600 * 1000));
+  }
+  _tvPedirWakeLock();
+  document.addEventListener('visibilitychange', _tvAoVoltar);
+  document.addEventListener('mousemove', _tvMostrarControles);
+  document.addEventListener('keydown', _tvTeclas);
+  window.addEventListener('resize', _tvAoRedimensionar);
+  window.addEventListener('online', renderTV);
+  window.addEventListener('offline', renderTV);
+  _tvMostrarControles();
+}
+
+function sairModoTV() {
+  if (!_tvAtivo) return;
+  _tvAtivo = false;
+  _tvTimers.forEach(id => { clearInterval(id); clearTimeout(id); });
+  _tvTimers = [];
+  clearTimeout(_tvTrocaTimer);
+  _tvTrocaTimer = null;
+  document.removeEventListener('visibilitychange', _tvAoVoltar);
+  document.removeEventListener('mousemove', _tvMostrarControles);
+  document.removeEventListener('keydown', _tvTeclas);
+  window.removeEventListener('resize', _tvAoRedimensionar);
+  window.removeEventListener('online', renderTV);
+  window.removeEventListener('offline', renderTV);
+  try { _tvWakeLock && _tvWakeLock.release(); } catch {}
+  _tvWakeLock = null;
+  document.body.classList.remove('is-tv', 'tv-cursor-oculto');
+  const root = document.getElementById('tv-root');
+  root.hidden = true;
+  document.getElementById('tv-palco').innerHTML = '';
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  if (_tvKiosk) {
+    document.title = 'Alpha · Sistema Interno';
+    history.replaceState({ view: 'chao' }, '', `${location.pathname}#chao`);
+  }
+  switchView('chao', { skipHistory: true });
+}
+window.sairModoTV = sairModoTV;
+
+function tvAlternarTelaCheia(forcarEntrar = false) {
+  const el = document.documentElement;
+  try {
+    if (!document.fullscreenElement || forcarEntrar === true) {
+      if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  } catch {}
+}
+window.tvAlternarTelaCheia = tvAlternarTelaCheia;
+
+async function tvCopiarLink() {
+  const url = `${location.origin}${location.pathname}?tv=1`;
+  try { await navigator.clipboard.writeText(url); }
+  catch {
+    const t = document.createElement('textarea');
+    t.value = url; document.body.appendChild(t); t.select();
+    try { document.execCommand('copy'); } catch {}
+    t.remove();
+  }
+  showToast(`Link da TV copiado: ${url}`);
+}
+window.tvCopiarLink = tvCopiarLink;
+
+async function _tvPedirWakeLock() {
+  try {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+      _tvWakeLock = await navigator.wakeLock.request('screen');
+    }
+  } catch (e) { console.info('[TV] Manter tela acesa indisponível:', e && e.message); }
+}
+function _tvAoVoltar() {
+  if (!_tvAtivo || document.visibilityState !== 'visible') return;
+  _tvPedirWakeLock();
+  _tvAtualizarDados();
+}
+let _tvCursorTimer = null;
+function _tvMostrarControles() {
+  if (!_tvAtivo) return;
+  document.body.classList.remove('tv-cursor-oculto');
+  document.getElementById('tv-ctrl')?.classList.add('is-visible');
+  clearTimeout(_tvCursorTimer);
+  _tvCursorTimer = setTimeout(() => {
+    document.body.classList.add('tv-cursor-oculto');
+    document.getElementById('tv-ctrl')?.classList.remove('is-visible');
+  }, 3000);
+}
+function _tvTeclas(ev) {
+  if (!_tvAtivo) return;
+  if (ev.key === 'Escape' && !document.fullscreenElement) sairModoTV();
+  else if (ev.key === 'ArrowRight') _tvAvancar();
+  else if (ev.key === 'f' || ev.key === 'F') tvAlternarTelaCheia();
+}
+let _tvResizeTimer = null;
+function _tvAoRedimensionar() { clearTimeout(_tvResizeTimer); _tvResizeTimer = setTimeout(_tvPaginar, 150); }
+
+async function _tvAtualizarDados() {
+  if (!_tvAtivo || !supabase) return;
+  try {
+    await Promise.all([carregarProjetosDoBanco(), carregarEtapasAvulsas(), carregarAgendaOperacional()]);
+    _tvUltimaAtualizacao = new Date();
+  } catch (e) { console.warn('[TV] Falha ao atualizar:', e); }
+  renderTV();
+}
+
+function _tvAntiMarca() {
+  const palco = document.getElementById('tv-palco');
+  if (!palco) return;
+  const dx = Math.round(Math.random() * 4 - 2), dy = Math.round(Math.random() * 4 - 2);
+  palco.style.transform = `translate(${dx}px, ${dy}px)`;
+}
+
+function _tvRelogio() {
+  const el = document.getElementById('tv-relogio');
+  if (!el) return;
+  const d = new Date();
+  el.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/* Telas do meio: 0 = agenda (produção | instalação), 1 = projetos em execução. */
+function _tvTelasComConteudo() {
+  const telas = [0];
+  if (_fxProjetos().length) telas.push(1);
+  return telas;
+}
+
+/* Uma troca por vez, reagendada a cada passo: avançar à mão (seta →) também
+   recomeça a contagem, e a barra de progresso fica sempre em dia. */
+function _tvAgendarTroca() {
+  clearTimeout(_tvTrocaTimer);
+  _tvTrocaTimer = null;
+  _tvUltimaTroca = Date.now();
+  if (_tvAtivo && _tvRotacao > 0) _tvTrocaTimer = setTimeout(_tvAvancar, _tvRotacao * 1000);
+}
+
+function _tvAvancar() {
+  const palco = document.getElementById('tv-palco');
+  if (!palco) return;
+  _tvTick++;
+  const paginas = parseInt(palco.dataset.paginas || '1', 10);
+  if (_tvPagina + 1 < paginas) { _tvPagina++; }
+  else {
+    const telas = _tvTelasComConteudo();
+    const i = telas.indexOf(_tvTela);
+    _tvTela = telas[(i + 1) % telas.length];
+    _tvPagina = 0;
+  }
+  _tvAgendarTroca();
+  renderTV();
+}
+
+function _tvLinhasAgenda(tipo) {
+  const h = _agHoje();
+  const ate = (() => { const d = new Date(); d.setDate(d.getDate() + 45); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  return agendaOperacional.filter(e => e.tipo === tipo && e.data_fim >= h && e.data_inicio <= ate)
+    .sort((a, b) => a.data_inicio.localeCompare(b.data_inicio) || String(a.cliente || '').localeCompare(String(b.cliente || '')))
+    .map(e => {
+      const est = e.data_inicio <= h ? 'hoje' : 'futuro';
+      return `
+        <div class="tv-linha is-${est}">
+          <span class="tv-periodo">${est === 'hoje' ? '<small>Hoje</small>' : ''}${_esc(_agPeriodo(e))}</span>
+          <span class="tv-cliente">${_esc(_agPrincipal(e))}</span>
+          <span class="tv-amb">${_agIconeItem(e, 'tv-ico')}<span>${_esc(_agDetalhe(e) || '—')}</span></span>
+          <span class="tv-equipe">${_esc(e.equipe || '—')}</span>
+        </div>`;
+    });
+}
+
+function renderTV() {
+  if (!_tvAtivo) return;
+  const palco = document.getElementById('tv-palco');
+  if (!palco) return;
+  const agora = new Date();
+  const hoje = _agHoje();
+  const diaTxt = (() => { const s = agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }); return s.charAt(0).toUpperCase() + s.slice(1); })();
+  const mesTxt = agora.toLocaleDateString('pt-BR', { month: 'long' }).toUpperCase() + ' / ' + agora.getFullYear();
+  const hh = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
+  const fx = _fxProjetos();
+  const telas = _tvTelasComConteudo();
+  if (!telas.includes(_tvTela)) { _tvTela = 0; _tvPagina = 0; }
+
+  const cartaoHoje = tipo => {
+    const itens = _agDoDia(tipo, hoje);
+    const titulo = tipo === 'producao' ? 'Produção hoje' : 'Instalação hoje';
+    let corpo;
+    if (itens.length) {
+      corpo = itens.map(e => `
+        <div class="tv-hoje-item">
+          ${_agIconeItem(e, 'tv-hoje-ico')}
+          <div class="tv-hoje-txt">
+            <div class="tv-hoje-nome">${_esc(_agPrincipal(e))} <span>· ${_esc(_agDetalhe(e) || '—')}</span></div>
+            <div class="tv-hoje-meta"><b>${_esc(e.equipe || 'Equipe a definir')}</b>${_agHora(e) ? ` · ${_agHora(e)}` : ''} · ${e.data_fim === hoje ? 'termina hoje' : `até ${_agDiaMes(e.data_fim)}`}</div>
+          </div>
+        </div>`).join('');
+    } else {
+      const prox = _agProximo(tipo);
+      corpo = `<div class="tv-hoje-vazio"><span class="tv-hoje-vazio-1">Nada hoje</span>${prox ? `<span class="tv-hoje-vazio-2">Próximo: <b>${_esc(_agPrincipal(prox))}</b> · ${_esc(_agDetalhe(prox) || '—')} · ${_esc(_agPeriodo(prox))}</span>` : ''}</div>`;
+    }
+    return `<section class="tv-hoje-card${itens.length ? '' : ' is-vazio'}" data-tipo="${tipo}">
+      <h2 class="tv-rotulo">${_fxIcone(tipo === 'producao' ? 'producao' : 'instalacao', 'tv-rotulo-ico')}${titulo}</h2>
+      <div class="tv-hoje-lista">${corpo}</div>
+    </section>`;
+  };
+
+  const tabela = tipo => {
+    const linhas = _tvLinhasAgenda(tipo);
+    return `<section class="tv-tabela" data-tipo="${tipo}">
+      <h2 class="tv-rotulo">${_fxIcone(tipo === 'producao' ? 'producao' : 'instalacao', 'tv-rotulo-ico')}Agenda de ${tipo === 'producao' ? 'produção' : 'instalação'}</h2>
+      <div class="tv-cab" aria-hidden="true"><span>Período</span><span>Cliente</span><span>Projeto</span><span>Equipe</span></div>
+      <div class="tv-linhas">${linhas.length ? linhas.join('') : '<div class="tv-vazio">Nada agendado nas próximas semanas.</div>'}</div>
+    </section>`;
+  };
+
+  const telaExecucao = () => `
+    <section class="tv-exec">
+      <h2 class="tv-rotulo">${_fxIcone('producao', 'tv-rotulo-ico')}Projetos em execução</h2>
+      <div class="tv-exec-grade">
+        ${fx.map(({ p, etapa, fase, diasEntrega, atrasado }) => {
+          const prog = Math.max(0, Math.min(100, Number(p.progresso) || 0));
+          const faseNome = (FX_FASES.find(f => f.id === fase) || {}).nome || '';
+          return `<article class="tv-proj${atrasado ? ' is-late' : ''}">
+            <div class="tv-proj-topo"><span class="tv-proj-fase">${_fxIcone(fase, 'tv-proj-ico')}${faseNome}</span><span class="tv-proj-prazo">${_fxPrazoTxt(diasEntrega)}</span></div>
+            <div class="tv-proj-nome">${_esc(_agNomeCurto(p.cliente))}</div>
+            <div class="tv-proj-etapa">${etapa ? `${etapa.status === 'in_progress' ? '● ' : ''}${_esc(etapa.name)}` : 'Sem etapas'}</div>
+            <div class="tv-barra"><span style="width:${prog}%"></span></div>
+          </article>`;
+        }).join('')}
+      </div>
+    </section>`;
+
+  // Direcionamentos e avisos de hoje: faixa própria, os destacados em dourado.
+  // Mais de 4: alterna em páginas a cada troca, em vez de esconder o resto em "+N".
+  const avisos = _agAvisosDoDia(hoje);
+  const pagsAvisos = Math.max(1, Math.ceil(avisos.length / TV_AVISOS_POR_PAGINA));
+  const pagAviso = pagsAvisos > 1 ? _tvTick % pagsAvisos : 0;
+  const avisosVisiveis = avisos.slice(pagAviso * TV_AVISOS_POR_PAGINA, (pagAviso + 1) * TV_AVISOS_POR_PAGINA);
+  const faixaAvisos = avisos.length ? `
+    <section class="tv-direc" data-paginas="${pagsAvisos}">
+      <h2 class="tv-rotulo">${_agTipoIcone('direcionamento', 'tv-rotulo-ico')}Direcionamentos e avisos de hoje${pagsAvisos > 1 ? `<span class="tv-pag">${pagAviso + 1}/${pagsAvisos}</span>` : ''}</h2>
+      <div class="tv-direc-lista">
+        ${avisosVisiveis.map(e => {
+          const meta = [
+            e.tipo !== 'direcionamento' ? AG_TIPOS[e.tipo] : '',
+            e.equipe ? (e.tipo === 'direcionamento' ? `Para ${e.equipe}` : e.equipe) : '',
+            _agHora(e), _agDetalhe(e)
+          ].filter(Boolean).join(' · ');
+          return `<div class="tv-direc-item${e.prioridade === 'alta' ? ' is-alta' : ''}">
+            ${_agTipoIcone(e.tipo, 'tv-direc-ico')}
+            <div><div class="tv-direc-tit">${_esc(_agPrincipal(e))}</div>${meta ? `<div class="tv-direc-meta">${_esc(meta)}</div>` : ''}</div>
+          </div>`;
+        }).join('')}
+      </div>
+    </section>` : '';
+
+  const offline = !navigator.onLine || agFalhaRede;
+  const atualizado = _tvUltimaAtualizacao
+    ? `${String(_tvUltimaAtualizacao.getHours()).padStart(2, '0')}:${String(_tvUltimaAtualizacao.getMinutes()).padStart(2, '0')}` : hh;
+  const pontos = telas.map(t => `<span class="${t === _tvTela ? 'is-on' : ''}"></span>`).join('');
+
+  palco.innerHTML = `
+    <header class="tv-topo">
+      <div class="tv-marca">${CONTRATO_LOGO_SVG}</div>
+      <div class="tv-titulo">
+        <span class="tv-titulo-1">Agenda operacional</span>
+        <span class="tv-titulo-mes">${mesTxt}</span>
+      </div>
+      <div class="tv-hora">
+        <span class="tv-dia">${diaTxt}</span>
+        <span class="tv-relogio" id="tv-relogio">${hh}</span>
+      </div>
+    </header>
+    <div class="tv-hoje-wrap"><div class="tv-hoje">${cartaoHoje('producao')}${cartaoHoje('instalacao')}</div>${faixaAvisos}</div>
+    <main class="tv-meio" data-tela="${_tvTela}">
+      ${_tvTela === 0 ? `<div class="tv-tabelas">${tabela('producao')}${tabela('instalacao')}</div>` : telaExecucao()}
+    </main>
+    <footer class="tv-fluxo">
+      <div class="tv-fluxo-rotulo">${_fxIcone('entrega', 'tv-rotulo-ico')}Fluxo</div>
+      <ol class="tv-fluxo-lista">
+        ${FX_FASES.map(f => {
+          const n = fx.filter(x => x.fase === f.id);
+          const nomes = n.map(x => _agNomeCurto(x.p.cliente));
+          return `<li class="tv-fase${n.length ? ' has-count' : ''}">
+            ${_fxIcone(f.id, 'tv-fase-ico')}
+            <div class="tv-fase-txt"><span class="tv-fase-nome">${f.nome}</span><span class="tv-fase-quem">${n.length ? _esc(nomes.slice(0, 3).join(', ') + (nomes.length > 3 ? ` +${nomes.length - 3}` : '')) : '—'}</span></div>
+            <span class="tv-fase-num">${n.length}</span>
+          </li>`;
+        }).join('')}
+      </ol>
+    </footer>
+    <div class="tv-status${offline ? ' is-offline' : ''}">
+      <span class="tv-status-dot" aria-hidden="true"></span>
+      <span>${offline ? `Sem conexão · dados de ${atualizado}` : `Ao vivo · atualizado às ${atualizado}`}${agModo === 'local' ? ' · agenda salva só no aparelho que a criou' : ''}</span>
+      <span class="tv-seguir" id="tv-seguir" hidden>
+        <span class="tv-seguir-txt" id="tv-seguir-txt"></span>
+        <span class="tv-progresso" aria-hidden="true"><span id="tv-progresso-barra"></span></span>
+      </span>
+      <span class="tv-pontos" id="tv-pontos">${telas.length > 1 ? pontos : ''}</span>
+    </div>`;
+  _tvPaginar();
+}
+
+/* Paginação por medida real: quantas linhas cabem é decidido depois do layout,
+   no tamanho da TV de verdade. Uma página por vez; o timer da rotação avança. */
+/* Letra que preenche a tela: com poucas linhas, elas crescem (até o teto);
+   com muitas, encolhem até o piso de leitura a distância — e só então paginam.
+   A escala é a mesma para as duas tabelas, para não ficarem desiguais. */
+const TV_ESCALA = { linhas: [1, 1.45], projetos: [1, 1.3] };
+function _tvAjustarEscala(palco) {
+  const alvo = _tvTela === 0 ? palco.querySelector('.tv-tabelas') : palco.querySelector('.tv-exec');
+  if (!alvo) return;
+  const blocos = [...alvo.querySelectorAll(_tvTela === 0 ? '.tv-linhas' : '.tv-exec-grade')];
+  const [min, max] = _tvTela === 0 ? TV_ESCALA.linhas : TV_ESCALA.projetos;
+  blocos.forEach(b => [...b.children].forEach(c => { c.hidden = false; }));
+  const cabe = () => blocos.every(b => b.scrollHeight <= b.clientHeight + 1);
+  let escala = max;
+  for (let i = 0; i < 14; i++) {
+    alvo.style.setProperty('--tv-escala', escala.toFixed(3));
+    if (_tvTela === 0) _tvMedirPeriodo(alvo);
+    if (escala <= min || cabe()) break;
+    escala = Math.max(min, escala * 0.93);
+  }
+}
+
+/* A coluna do período tem a largura do maior período escrito, na escala do
+   momento. Cabeçalho e linhas são grades separadas (letras de tamanhos
+   diferentes), então a medida vira um valor em px que as duas usam. */
+function _tvMedirPeriodo(alvo) {
+  alvo.style.setProperty('--tv-col-periodo', 'max-content');
+  let maior = 0;
+  alvo.querySelectorAll('.tv-linha .tv-periodo, .tv-cab > span:first-child').forEach(el => { maior = Math.max(maior, el.scrollWidth); });
+  alvo.style.setProperty('--tv-col-periodo', maior ? `${Math.ceil(maior) + 2}px` : '19%');
+}
+
+/* Paginação por medida real: quantas linhas cabem é decidido depois do layout,
+   no tamanho da TV de verdade. Uma página por vez; o timer da rotação avança. */
+function _tvPaginar() {
+  const palco = document.getElementById('tv-palco');
+  if (!palco || !_tvAtivo) return;
+  _tvAjustarEscala(palco);
+  const blocos = _tvTela === 0
+    ? [...palco.querySelectorAll('.tv-linhas')]
+    : [...palco.querySelectorAll('.tv-exec-grade')];
+  let paginasMax = 1;
+  blocos.forEach(bloco => {
+    const itens = [...bloco.children].filter(c => !c.classList.contains('tv-vazio'));
+    itens.forEach(c => { c.hidden = false; });
+    if (!itens.length) return;
+    const disponivel = bloco.clientHeight;
+    const topo0 = itens[0].offsetTop;
+    let pagina = 0, baseTopo = topo0;
+    itens.forEach(c => {
+      const fim = c.offsetTop + c.offsetHeight - baseTopo;
+      if (fim > disponivel + 1 && c.offsetTop > baseTopo) { pagina++; baseTopo = c.offsetTop; }
+      c.dataset.pagina = String(pagina);
+    });
+    bloco.dataset.paginas = String(pagina + 1);
+    paginasMax = Math.max(paginasMax, pagina + 1);
+  });
+  if (_tvPagina >= paginasMax) _tvPagina = 0;
+  blocos.forEach(bloco => {
+    const total = parseInt(bloco.dataset.paginas || '1', 10);
+    const atual = total > 1 ? _tvPagina % total : 0;
+    [...bloco.children].forEach(c => { if (c.dataset.pagina !== undefined) c.hidden = c.dataset.pagina !== String(atual); });
+    const rot = bloco.parentElement.querySelector('.tv-pag');
+    if (rot) rot.remove();
+    if (total > 1) bloco.parentElement.querySelector('.tv-rotulo')?.insertAdjacentHTML('beforeend', `<span class="tv-pag">${atual + 1}/${total}</span>`);
+  });
+  palco.dataset.paginas = String(paginasMax);
+  _tvAtualizarSeguinte(paginasMax);
+}
+
+/* "A seguir: …" com a barra da contagem. Só aparece quando algo vai mudar. */
+function _tvAtualizarSeguinte(paginasMax) {
+  const caixa = document.getElementById('tv-seguir');
+  if (!caixa) return;
+  const telas = _tvTelasComConteudo();
+  const nomeTela = t => t === 0 ? 'Agenda de produção e instalação' : 'Projetos em execução';
+  const faixa = document.querySelector('#tv-palco .tv-direc');
+  const pagsAvisos = faixa ? parseInt(faixa.dataset.paginas || '1', 10) : 1;
+  let texto = '';
+  if (_tvPagina + 1 < paginasMax) texto = `${nomeTela(_tvTela)} · página ${_tvPagina + 2} de ${paginasMax}`;
+  else if (telas.length > 1) texto = nomeTela(telas[(telas.indexOf(_tvTela) + 1) % telas.length]);
+  else if (paginasMax > 1) texto = `${nomeTela(_tvTela)} · página 1 de ${paginasMax}`;
+  else if (pagsAvisos > 1) texto = 'Próximos avisos';
+  const ativo = !!texto && _tvRotacao > 0;
+  caixa.hidden = !ativo;
+  if (!ativo) return;
+  document.getElementById('tv-seguir-txt').textContent = `A seguir: ${texto}`;
+  const barra = document.getElementById('tv-progresso-barra');
+  const decorrido = Math.min(_tvRotacao, Math.max(0, (Date.now() - _tvUltimaTroca) / 1000));
+  barra.style.animationDuration = `${_tvRotacao}s`;
+  barra.style.animationDelay = `-${decorrido.toFixed(2)}s`;
 }
 
 /* ============================================================================
@@ -14464,6 +16621,7 @@ const welcomeMessages = {
 function getTimeOfDay() { const h = new Date().getHours(); if (h >= 0 && h < 6) return 'madrugada'; if (h >= 6 && h < 12) return 'manhã'; if (h >= 12 && h < 18) return 'tarde'; return 'noite'; }
 function getRandomMessage(p) { const m = welcomeMessages[p].messages; return m[Math.floor(Math.random() * m.length)]; }
 function inicializarWelcome() {
+  if (_tvParamAtivo()) return;              // TV do galpão abre direto na agenda
   const overlay = document.getElementById('welcome-overlay');
   if (!overlay) return;
   const now = new Date();
@@ -15639,7 +17797,10 @@ const CONTRATO_BASE = {
   garantiaMontagem: '5 (cinco) anos',    // montagem e instalação
   garantiaComponentes: '1 (um) ano',     // ferragens, componentes eletrônicos e serviços diversos
   multaAtraso: '2%',
-  jurosAtraso: '1% ao mês'
+  jurosAtraso: '1% ao mês',
+  // Adendo contratual: atraso do CONTRATANTE em liberar o ambiente para a medição.
+  antecipacaoAtrasoMedicao: '50% (cinquenta por cento)',
+  acrescimoAtrasoMedicao: '10% (dez por cento)'
 };
 
 const CONTRATO_LOGO_SVG = "<svg class=\"doc-logo\" viewBox=\"70 38 458 130\" xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"Alpha Móveis Planejados\"><path class=\"m\" d=\"M193.94,43.16l-43.41,75.19-19-15.95-19,15.95-43.41-75.19v12.18l.12.21h-.12v107.17l41.76-35.04,20.65,35.77h0s0,0,0,0h0s0,0,0,0l20.65-35.77,41.76,35.04V55.55h-.12l.12-.21v-12.18ZM75.21,149.66v-83.77l32.58,56.43-32.58,27.34ZM131.53,151.26l-15.91-27.56,15.91-13.35,15.91,13.35-15.91,27.56ZM187.86,149.66l-32.58-27.34,32.58-56.43v83.77Z\"/><path class=\"w\" d=\"M240.95,73.26h7.28l13.28,33.09h-7.28l-2.13-5.25h-15.03l-2.08,5.25h-7.28l13.24-33.09ZM249.65,94.96l-5.06-12.62-5.01,12.62h10.07Z\"/><path class=\"w\" d=\"M262.93,106.35v-35.46h6.48v35.46h-6.48Z\"/><path class=\"w\" d=\"M274.14,115.81v-33.09h6.48v3.21c1.23-2.51,3.5-3.92,7.28-3.92,6.38,0,10.59,4.3,10.59,12.53s-4.82,12.53-10.73,12.53c-3.74,0-5.91-1.61-7.14-4.07v12.81h-6.48ZM286.24,88.01c-3.69,0-5.63,2.22-5.63,6.52s1.94,6.52,5.63,6.52c3.45,0,5.53-2.27,5.53-6.52s-1.56-6.52-5.53-6.52Z\"/><path class=\"w\" d=\"M302.27,106.35v-35.46h6.48v15.03c1.56-2.46,4.11-3.92,7.9-3.92,6.57,0,9.98,2.88,9.98,11.3v13.05h-6.48v-12.43c0-3.69-1.09-5.91-5.44-5.91-3.88,0-5.96,2.22-5.96,6.52v11.82h-6.48Z\"/><path class=\"w\" d=\"M342.07,87.35c-2.32,0-5.48.24-5.48,3.55h-5.82c0-6.48,4.35-8.89,11.39-8.89,8.08,0,12.06,2.27,12.06,10.4v13.95h-6.43v-3.17c-.94,2.32-3.12,3.88-8.13,3.88-5.72,0-10.21-1.56-10.21-7.52,0-4.87,3.78-6.71,9.93-7.33l8.42-.76v-.09c0-3.64-3.36-4.02-5.72-4.02ZM340.61,96.66c-2.65.24-4.44.9-4.44,2.79,0,1.51,1.47,2.27,4.54,2.27,4.68,0,6.9-1.84,7.09-3.4v-2.36l-7.19.71Z\"/><path class=\"w\" d=\"M370.77,73.26h2.36l15.93,29.64,15.93-29.64h2.36v33.09h-2.36v-28.08l-15.08,28.08h-1.7l-15.08-28.08v28.08h-2.36v-33.09Z\"/><path class=\"w\" d=\"M424.01,82.01c8.7,0,12.91,4.3,12.91,12.53s-4.21,12.53-12.91,12.53-12.86-4.3-12.86-12.53,4.16-12.53,12.86-12.53ZM424.01,104.7c6.95,0,10.31-3.5,10.31-10.16s-3.36-10.16-10.31-10.16-10.26,3.5-10.26,10.16,3.31,10.16,10.26,10.16ZM426.09,68.39l1.94,1.37-6.38,8.65-1.56-1.09,6-8.94Z\"/><path class=\"w\" d=\"M437.39,82.71h2.6l9.12,20.66,9.08-20.66h2.6l-10.4,23.64h-2.6l-10.4-23.64Z\"/><path class=\"w\" d=\"M485.85,95.43h-21.98c.33,6.9,4.16,9.27,10.54,9.27,5.11,0,8.79-2.93,8.79-6.43l2.36.05c0,5.2-3.92,8.75-11.2,8.75-8.79,0-13.1-4.35-13.1-12.58s4.35-12.48,12.25-12.48c8.79,0,12.34,4.49,12.34,12.48v.95ZM483.2,93.07c-.43-6.43-4.16-8.7-9.6-8.7-5.11,0-9.13,2.93-9.69,8.7h19.29Z\"/><path class=\"w\" d=\"M490.81,73.16c1.66,0,2.36.76,2.36,2.36s-.71,2.36-2.36,2.36-2.36-.8-2.36-2.36.71-2.36,2.36-2.36ZM489.63,82.71h2.36v23.64h-2.36v-23.64Z\"/><path class=\"w\" d=\"M506.41,82.01c7.75,0,11.58,2.6,11.58,8.75h-2.36c0-4.92-3.59-6.38-9.22-6.38-6.67,0-7.9,2.03-7.9,3.88,0,1.99,1.84,3.55,8.75,5.06,7.04,1.56,10.92,2.51,10.92,7.33s-3.64,6.43-10.5,6.43c-8.27,0-11.91-2.6-11.91-8.75h2.36c0,4.77,4.16,6.38,9.5,6.38,6,0,7.94-1.61,7.94-3.92,0-3.5-3.36-3.64-9.36-5.01-5.15-1.18-10.31-2.93-10.31-7.57,0-4.35,4.44-6.19,10.5-6.19Z\"/></svg>";
@@ -15659,6 +17820,7 @@ function _ctPadrao() {
       { titulo: 'COZINHA PLANEJADA', descricao: 'Armários inferiores e superiores em MDF, com portas e frentes de gaveta conforme projeto, medidas e acabamentos aprovados pelo CONTRATANTE.' }
     ],
     data: _ctHojeISO(),
+    dataVisita: '',   // medição (visita) técnica — define toda a programação da obra
     prazo: '',
     valor: '',
     pagamento: '30% na assinatura do contrato e os outros 70% na finalização do móvel.',
@@ -15762,6 +17924,11 @@ function _corpoContratoHtml() {
   const prazoTxt = prazoN > 0
     ? `<strong>${prazoN} (${_ctExtensoInt(prazoN)})</strong>`
     : '<span class="doc-pend">[prazo]</span>';
+  // Data da medição (visita) técnica: é o gatilho de toda a programação, então
+  // aparece por extenso nas duas cláusulas que dependem dela.
+  const visitaTxt = d.dataVisita
+    ? `<strong>${_esc(_ctDataExtenso(d.dataVisita))}</strong>`
+    : '<span class="doc-pend">[data da visita técnica]</span>';
 
   const ambientes = d.ambientes.filter(a => (a.titulo || '').trim() || (a.descricao || '').trim());
   const ambientesHtml = ambientes.length
@@ -15812,10 +17979,14 @@ function _corpoContratoHtml() {
         <p>A aprovação do projeto pelo CONTRATANTE confirma as dimensões, quantidade e disposição dos módulos, divisões internas, portas, gavetas, ferragens, materiais, cores, acabamentos e demais especificações nele apresentadas, passando o projeto aprovado a ser a referência para a fabricação.</p>
         <p>Qualquer alteração solicitada após a aprovação deverá ser previamente analisada pela CONTRATADA e poderá gerar alteração de preço e prazo. A execução de alteração somente ocorrerá após sua aprovação e formalização por escrito.</p>
         <p>Acordos, solicitações ou alterações realizados verbalmente não modificam o escopo contratado enquanto não forem formalizados por escrito.</p>
+        <p>A partir do cronograma serão desenvolvidas as etapas dos processos de produção, entrega e montagem do produto adquirido, bem como a manutenção financeira da CONTRATADA. Portanto, a parte que, por culpa ou dolo, der causa ao atraso deverá assumir as consequências, inclusive com suprimento financeiro da parte prejudicada.</p>
+        <p>Na aprovação do projeto e na assinatura do contrato fica definida a data da medição (visita) técnica, marcada para ${visitaTxt}, data esta que ensejará toda a programação da CONTRATADA, tanto em sua obrigação de fabricação, montagem e entrega quanto em seu direito de receber os valores inerentes a cada etapa.</p>
       `)}
 
       ${clausula('04', 'Da medição, produção e prazo', `
-        <p>Após a formalização da contratação, a CONTRATADA realizará a medição técnica do ambiente quando aplicável. O prazo de produção terá início a partir do primeiro dia útil subsequente à conclusão da medição técnica e ao cumprimento das condições comerciais necessárias ao início da produção.</p>
+        <p>Após a formalização da contratação, a CONTRATADA realizará a medição técnica do ambiente na data definida na cláusula 03, qual seja ${visitaTxt}. O prazo de produção terá início a partir do primeiro dia útil subsequente à conclusão da medição técnica e ao cumprimento das condições comerciais necessárias ao início da produção.</p>
+        <p>A data projetada para a realização da medição técnica deverá ser respeitada pelas partes. O atraso na liberação do ambiente para a realização da medição ensejará o direito da CONTRATADA de receber o percentual de ${_esc(CONTRATO_BASE.antecipacaoAtrasoMedicao)} do valor pendente de pagamento. Este direito é justificável pela quebra da programação gerada pelo atraso na liberação do ambiente, o que atrasará toda a cadeia produtiva e de entrega, prejudicando a programação de recebimentos e de pagamentos que a CONTRATADA programou.</p>
+        <p>O atraso na liberação do ambiente para a medição ensejará, ainda, acréscimo de ${_esc(CONTRATO_BASE.acrescimoAtrasoMedicao)} sobre o valor do projeto e determinará novo prazo para entrega e montagem do produto objeto deste contrato.</p>
         <p>O prazo estimado de entrega/produção será de ${prazoTxt} dias úteis, conforme proposta comercial. O cronograma poderá ser reprogramado quando houver atraso de pagamento, alteração de projeto, indisponibilidade do ambiente, obras ou serviços de terceiros, ausência de condições técnicas para montagem, informações incorretas fornecidas pelo CONTRATANTE ou caso fortuito/força maior.</p>
         <p>Após o início da fabricação, eventual necessidade de substituição ou reparo de componentes poderá demandar prazo adicional para conclusão da montagem.</p>
       `)}
@@ -16150,40 +18321,199 @@ function initContrato() {
 }
 window.initContrato = initContrato;
 
-/* ---- Ações ------------------------------------------------------------------ */
-/* Abre o documento pronto numa aba e manda imprimir. Vai por blob em vez de
-   document.write: o script de auto-impressão espera o evento 'load', e numa
-   janela escrita por document.write esse evento pode já ter passado antes de
-   o script existir — aí o diálogo de impressão simplesmente não aparecia.
-   Com uma URL de verdade a aba carrega normalmente, o que também é o caminho
-   que Safari do iPhone e Chrome do Android tratam melhor. */
-function _abrirParaImprimir(html) {
-  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+/* ============================================================================
+   EXPORTAÇÃO EM PDF — contrato e proposta
+   O caminho anterior mandava o documento para uma aba nova por blob e deixava
+   a aba se imprimir sozinha. Três falhas vinham daí, e são exatamente as
+   relatadas (botão que "não faz nada" e arquivo vazio):
+     1. pop-up bloqueado — a aba nunca abria e o clique morria num toast;
+     2. URL do blob revogada em 60s — quem demorava no diálogo salvava um
+        arquivo vazio, porque a aba perdia a origem do conteúdo;
+     3. fonte do Google que não carrega — document.fonts.ready nunca resolvia
+        e a impressão não disparava, ou disparava com a página ainda em branco.
+   Agora o documento é montado num iframe oculto da própria página: não há
+   pop-up para bloquear nem URL para expirar. O iframe só é removido quando o
+   painel é fechado — tirá-lo com o diálogo aberto é justamente o que produz o
+   PDF vazio. A espera pelas fontes tem teto de 2,5s; estourou, imprime assim
+   mesmo (o texto sai com a fonte de sistema, mas sai).
+   iPhone/iPad não imprimem iframe de forma confiável: lá o caminho continua
+   sendo a aba, agora com o blob vivo enquanto a aba existir.
+   ========================================================================== */
+/* _ehIOS() já existe mais acima, no bloco do app instalável. */
+
+/* { construir(autoImprimir) -> html, nome, rotulo } */
+let _expDoc = null;
+let _expUrls = [];
+let _expTimers = [];
+
+function _expLimpar() {
+  _expTimers.forEach(clearTimeout);
+  _expTimers = [];
+  document.getElementById('exp-iframe')?.remove();
+}
+
+function _expPasso(n, estado, texto) {
+  const li = document.getElementById(`exp-p${n}`);
+  if (!li) return;
+  li.dataset.estado = estado;                       // espera | ativo | ok | erro
+  if (texto != null) li.querySelector('.exp-detalhe').textContent = texto;
+}
+
+function _expAlerta(msg) {
+  const el = document.getElementById('exp-alerta');
+  if (!el) return;
+  el.hidden = !msg;
+  el.textContent = msg || '';
+}
+
+function exportarDocumentoPDF(doc) {
+  _expDoc = doc;
+  _expLimpar();
+  const bd = document.getElementById('modal-exportar');
+  if (!bd) { _expAbrirAba(); return; }              // defensivo: painel ausente
+  document.getElementById('exp-titulo').textContent = `Gerar PDF — ${doc.rotulo}`;
+  document.getElementById('exp-arquivo').textContent = `${doc.nome}.pdf`;
+  _expAlerta('');
+  bd.classList.add('open');
+  _expImprimir();
+}
+window.exportarDocumentoPDF = exportarDocumentoPDF;
+
+function fecharExportacao() {
+  document.getElementById('modal-exportar')?.classList.remove('open');
+  _expLimpar();
+}
+window.fecharExportacao = fecharExportacao;
+
+/* Dispara a impressão. Reutilizado pelo botão "Abrir impressão de novo", que é
+   a saída para quem cancelou o diálogo sem querer — antes era preciso refazer
+   o caminho todo desde a view. */
+function _expImprimir() {
+  if (!_expDoc) return;
+  _expAlerta('');
+  _expLimpar();
+  _expPasso(1, 'ativo', 'Montando as páginas em A4…');
+  _expPasso(2, 'espera', 'Aguardando o documento ficar pronto.');
+  _expPasso(3, 'espera', 'Em “Destino”, escolha Salvar como PDF e clique em Salvar.');
+
+  if (_ehIOS()) {                                   // Safari do iPhone: aba
+    _expPasso(1, 'ok', 'Documento montado.');
+    _expPasso(2, 'ativo', 'Abrindo a aba de impressão…');
+    if (_expAbrirAba(true)) {
+      _expPasso(2, 'ok', 'Aba aberta.');
+      _expPasso(3, 'ativo', 'No menu de compartilhamento do Safari, toque em Imprimir e depois salve em PDF.');
+    }
+    return;
+  }
+
+  const f = document.createElement('iframe');
+  f.id = 'exp-iframe';
+  f.setAttribute('aria-hidden', 'true');
+  f.setAttribute('title', 'Documento para impressão');
+  // Fora da tela, mas com largura de folha: num iframe de 1px o documento
+  // quebraria o layout antes de o navegador relayoutar para o papel. Nada de
+  // display:none nem visibility:hidden — iframe escondido assim não imprime.
+  f.style.cssText = 'position:fixed;left:-10000px;top:0;width:900px;height:1400px;border:0;pointer-events:none;';
+  f.srcdoc = _expDoc.construir(false);
+
+  let disparado = false;
+  const disparar = () => {
+    if (disparado) return;
+    disparado = true;
+    try {
+      const w = f.contentWindow;
+      w.addEventListener('afterprint', () => {
+        _expPasso(3, 'ok', 'Se o arquivo não apareceu, o diálogo foi cancelado — use “Abrir impressão” de novo.');
+      });
+      w.focus();
+      w.print();
+      _expPasso(2, 'ok', 'Janela de impressão aberta.');
+      _expPasso(3, 'ativo', 'Em “Destino”, escolha Salvar como PDF e clique em Salvar.');
+    } catch (e) {
+      _expFalhou('O navegador não deixou abrir a janela de impressão a partir desta página.');
+    }
+  };
+
+  f.onload = () => {
+    _expPasso(1, 'ok', `${_expDoc.nome}`);
+    _expPasso(2, 'ativo', 'Abrindo a janela de impressão…');
+    const d = f.contentDocument;
+    let fontesOk = false;
+    const fontes = d && d.fonts ? d.fonts.ready : Promise.resolve();
+    fontes.then(() => { fontesOk = true; _expTimers.push(setTimeout(disparar, 150)); });
+    // Fonte do Google indisponível: não trava a exportação.
+    _expTimers.push(setTimeout(() => { if (!fontesOk) disparar(); }, 2500));
+  };
+
+  document.body.appendChild(f);
+  _expTimers.push(setTimeout(() => {
+    if (!disparado) _expFalhou('O documento demorou mais do que o esperado para ficar pronto.');
+  }, 9000));
+}
+window.repetirImpressao = _expImprimir;
+
+function _expFalhou(motivo) {
+  _expPasso(2, 'erro', 'Não deu para abrir a janela de impressão.');
+  _expPasso(3, 'espera', 'Use uma das alternativas abaixo.');
+  _expAlerta(`${motivo} Abra em nova aba e use Ctrl+P (ou ⌘+P), ou baixe o HTML e imprima pelo navegador.`);
+}
+
+/* Fallback por aba. A URL do blob não é mais revogada por relógio: ela vive
+   enquanto esta página viver, porque era a revogação precoce que produzia o
+   arquivo vazio de quem demorava no diálogo. */
+function _expAbrirAba(autoImprimir = true) {
+  if (!_expDoc) return false;
+  const url = URL.createObjectURL(new Blob([_expDoc.construir(autoImprimir)], { type: 'text/html;charset=utf-8' }));
+  _expUrls.push(url);
   const w = window.open(url, '_blank');
   if (!w) {
-    URL.revokeObjectURL(url);
-    showToast('O navegador bloqueou a nova aba. Libere pop-ups para este site ou use "Baixar HTML".');
+    _expAlerta('O navegador bloqueou a nova aba. Libere pop-ups para este site ou use “Baixar HTML”.');
     return false;
   }
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
   return true;
 }
 
+function abrirDocumentoEmAba() {
+  if (_expAbrirAba(false)) showToast('Documento aberto em nova aba. Use Ctrl+P para salvar em PDF.');
+}
+window.abrirDocumentoEmAba = abrirDocumentoEmAba;
+
+function baixarDocumentoHtml() {
+  if (!_expDoc) return;
+  _expBaixarHtml(_expDoc.construir(false), _expDoc.nome, `${_expDoc.rotulo} baixado.`);
+}
+window.baixarDocumentoHtml = baixarDocumentoHtml;
+
+function _expBaixarHtml(html, nome, aviso) {
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${nome}.html`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  showToast(aviso);
+}
+
+window.addEventListener('pagehide', () => _expUrls.forEach(u => URL.revokeObjectURL(u)));
+
+/* ---- Ações do contrato ------------------------------------------------------ */
+function _ctDoc() {
+  return {
+    construir: auto => _htmlContratoCompleto({ autoImprimir: auto }),
+    nome: _ctNomeArquivo(),
+    rotulo: 'contrato'
+  };
+}
+
 function imprimirContrato() {
-  _abrirParaImprimir(_htmlContratoCompleto({ autoImprimir: true }));
+  exportarDocumentoPDF(_ctDoc());
 }
 window.imprimirContrato = imprimirContrato;
 
 function baixarContratoHtml() {
-  const blob = new Blob([_htmlContratoCompleto()], { type: 'text/html;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${_ctNomeArquivo()}.html`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  showToast('Contrato baixado.');
+  _expBaixarHtml(_htmlContratoCompleto(), _ctNomeArquivo(), 'Contrato baixado.');
 }
 window.baixarContratoHtml = baixarContratoHtml;
 
@@ -16197,6 +18527,7 @@ function _ctResumo() {
     `Valor total: ${valor ? _ctMoeda(valor) : 'não informado'}`,
     `Pagamento: ${d.pagamento.trim() || 'não informado'}`,
     `Prazo: ${parseInt(d.prazo, 10) > 0 ? `${parseInt(d.prazo, 10)} dias úteis` : 'não informado'}`,
+    `Visita técnica (medição): ${_ctDataExtenso(d.dataVisita) || 'a definir'}`,
     ambientes.length ? `Ambientes: ${ambientes.join(', ')}` : null,
     `Data: ${_ctDataExtenso(d.data) || 'não informada'}`
   ].filter(Boolean).join('\n');
@@ -16844,20 +19175,16 @@ function _ppNomeArquivo() {
 }
 
 function imprimirProposta() {
-  _abrirParaImprimir(_htmlPropostaCompleta({ autoImprimir: true }));
+  exportarDocumentoPDF({
+    construir: auto => _htmlPropostaCompleta({ autoImprimir: auto }),
+    nome: _ppNomeArquivo(),
+    rotulo: 'proposta'
+  });
 }
 window.imprimirProposta = imprimirProposta;
 
 function baixarPropostaHtml() {
-  const blob = new Blob([_htmlPropostaCompleta()], { type: 'text/html;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${_ppNomeArquivo()}.html`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  showToast('Proposta baixada.');
+  _expBaixarHtml(_htmlPropostaCompleta(), _ppNomeArquivo(), 'Proposta baixada.');
 }
 window.baixarPropostaHtml = baixarPropostaHtml;
 
@@ -16990,6 +19317,7 @@ window.excluirProposta = excluirProposta;
 /* Init — custos e compromissos chegam pelo initSupabase, que os carrega
    depois dos projetos e re-renderiza. Aqui só o primeiro paint. */
 verificarTokenColaborador();  // se URL tem ?token=, entra no modo colaborador
+verificarModoTV();            // se URL tem ?tv=1, abre a tela do galpão
 renderProjetosLista();
 renderAmbientes();
 renderCustosView();
