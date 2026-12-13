@@ -10,3 +10,9 @@ dist
 .claude/
 skills-lock.json
 backups/
+
+# Cópias de segurança locais (não vão para o GitHub)
+_backups/
+
+# Quadros antigos da capa (a proposta agora leva a animação embutida)
+proposta-midia/

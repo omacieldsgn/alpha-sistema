@@ -6464,6 +6464,7 @@ body.is-tv.tv-cursor-oculto, body.is-tv.tv-cursor-oculto * { cursor: none !impor
   body.is-colaborador * { animation: none !important; transition: none !important; }
 }
 </style>
+<script src="proposta-moderna.js" defer></script>
 </head>
 <body>
 
@@ -7228,7 +7229,7 @@ body.is-tv.tv-cursor-oculto, body.is-tv.tv-cursor-oculto * { cursor: none !impor
 
       <div class="ct-acoes">
         <button type="button" class="btn btn-secondary" onclick="novaProposta()">Nova</button>
-        <button type="button" class="btn btn-secondary" onclick="enviarPropostaWhatsApp()"><span class="rotulo-longo">Enviar por WhatsApp</span><span class="rotulo-curto">WhatsApp</span></button>
+        <button type="button" class="btn btn-secondary" onclick="enviarPropostaCliente()"><span class="rotulo-longo">Enviar ao cliente</span><span class="rotulo-curto">Enviar</span></button>
         <button type="button" class="btn btn-secondary" onclick="baixarPropostaHtml()"><span class="rotulo-longo">Baixar HTML</span><span class="rotulo-curto">HTML</span></button>
         <button type="button" class="btn btn-secondary" onclick="salvarProposta()" id="pp-btn-salvar">Salvar</button>
         <button type="button" class="btn btn-primary" onclick="imprimirProposta()"><span class="rotulo-longo">Gerar PDF / Imprimir</span><span class="rotulo-curto">Gerar PDF</span></button>
@@ -16587,11 +16588,18 @@ function concluirEtapa(btn, nome) {
   showToast(`"${nome}" concluída. Próxima etapa liberada.`);
 }
 
+/* Tempo na tela proporcional ao texto (2,6 s a 9 s): aviso longo, como o de
+   permissão do banco, precisa de tempo para ser lido. O temporizador anterior
+   é cancelado — antes, um aviso novo sumia no meio porque o timer do
+   anterior ainda corria. */
+var _toastTimer = null;   // var: showToast pode ser chamado antes desta linha rodar
 function showToast(msg) {
   const t = document.getElementById('toast');
   document.getElementById('toast-msg').textContent = msg;
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2600);
+  clearTimeout(_toastTimer);
+  const ms = Math.min(9000, Math.max(2600, String(msg || '').length * 60));
+  _toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 // Um só binding cobre sidebar, navbar inferior e sheet "Mais".
 document.querySelectorAll('.nav-item[data-view], .bnav-item[data-view], .more-item[data-view]').forEach(btn => {
@@ -18666,7 +18674,7 @@ function importarProjetoNaProposta(projetoId) {
 
   // Sem ambientes cadastrados a proposta ainda precisa de um bloco para editar.
   if (propostaData.ambientes.length === 0) {
-    propostaData.ambientes = [{ nome: '', valor: p.valor || 0, modulos: [{ codigo: 'M01', titulo: '', descricao: '' }] }];
+    propostaData.ambientes = [{ nome: 'Projeto completo', valor: p.valor || 0, modulos: [{ codigo: 'M01', titulo: '', descricao: '' }] }];
   }
 
   // Arredondar o rateio pode sobrar ou faltar alguns reais: joga a diferença
@@ -18677,20 +18685,27 @@ function importarProjetoNaProposta(projetoId) {
     ultimo.valor = (Number(ultimo.valor) || 0) + diferenca;
   }
 
-  // O percentual no banco é calculado e vem com casas quebradas (49,1525…%).
-  // Proposta mostra percentual redondo, então arredonda e joga a sobra na
-  // última parcela — o valor exato de cada parcela quem define é o contrato.
+  // As entradas do projeto são pagamentos JÁ REGISTRADOS no financeiro, não o
+  // plano de pagamento. Antes, uma entrada de 50% virava "Sinal — 100%",
+  // porque a sobra era empurrada para a última parcela. Agora: as entradas
+  // entram como estão (percentual arredondado, que o banco guarda quebrado,
+  // 49,1525…%) e o que falta vira "Saldo restante". Sem entradas, fica o
+  // plano padrão. O valor exato de cada parcela quem define é o contrato.
   const parcelas = (p.entradas || []).filter(e => Number(e.percentual) > 0);
   if (parcelas.length > 0) {
-    propostaData.parcelas = parcelas.map(e => ({
+    const lista = parcelas.map(e => ({
       label: e.descricao || 'Parcela',
       pct: Math.round(Number(e.percentual) || 0)
     }));
-    const soma = propostaData.parcelas.reduce((acc, x) => acc + x.pct, 0);
-    if (soma !== 100) {
-      const ultima = propostaData.parcelas[propostaData.parcelas.length - 1];
-      ultima.pct = Math.max(0, ultima.pct + (100 - soma));
+    const soma = lista.reduce((acc, x) => acc + x.pct, 0);
+    if (soma < 100) lista.push({ label: 'Saldo restante', pct: 100 - soma });
+    else if (soma > 100) {
+      const ultima = lista[lista.length - 1];
+      ultima.pct = Math.max(0, ultima.pct - (soma - 100));
     }
+    propostaData.parcelas = lista;
+  } else {
+    propostaData.parcelas = PROPOSTA_PARCELAS_PADRAO.map(x => ({ ...x }));
   }
 
   _ppRenderTudo();
@@ -19183,10 +19198,42 @@ function imprimirProposta() {
 }
 window.imprimirProposta = imprimirProposta;
 
+/* ---- Proposta moderna: o arquivo que vai para o cliente --------------------
+   Gerada por proposta-moderna.js com os mesmos dados do formulário.
+   O PDF A4 (imprimirProposta) continua com o layout de páginas acima.
+   A capa animada vai embutida no próprio arquivo: funciona offline, com o
+   sistema rodando local ou na Vercel, sem hospedar nada. */
+function _ppHtmlCliente() {
+  return typeof window.htmlPropostaModerna === 'function'
+    ? window.htmlPropostaModerna(propostaData, { contratada: CONTRATADA, fixo: PROPOSTA_FIXO })
+    : _htmlPropostaCompleta();
+}
+
 function baixarPropostaHtml() {
-  _expBaixarHtml(_htmlPropostaCompleta(), _ppNomeArquivo(), 'Proposta baixada.');
+  _expBaixarHtml(_ppHtmlCliente(), _ppNomeArquivo(), 'Proposta baixada.');
 }
 window.baixarPropostaHtml = baixarPropostaHtml;
+
+/* No celular abre o compartilhamento com o arquivo anexado (WhatsApp, e-mail…).
+   Onde o navegador não compartilha arquivo (computador), baixa o HTML e abre o
+   WhatsApp com o resumo para anexar. */
+async function enviarPropostaCliente() {
+  const cliente = (propostaData.cliente || '').trim();
+  if (!cliente) { showToast('Informe o cliente antes de enviar.'); return; }
+  const arquivo = new File([_ppHtmlCliente()], `${_ppNomeArquivo()}.html`, { type: 'text/html' });
+  if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+    try {
+      await navigator.share({ files: [arquivo], title: `Proposta ${cliente} · ${CONTRATADA.nomeFantasia}` });
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  baixarPropostaHtml();
+  enviarPropostaWhatsApp();
+  showToast('Proposta baixada. Anexe o arquivo na conversa do WhatsApp.');
+}
+window.enviarPropostaCliente = enviarPropostaCliente;
 
 function enviarPropostaWhatsApp() {
   const linhas = [
@@ -19229,13 +19276,33 @@ async function salvarProposta() {
     updated_at: new Date().toISOString()
   };
 
-  const resposta = propostaData.id
-    ? await supabase.from('propostas').update(registro).eq('id', propostaData.id).select().single()
-    : await supabase.from('propostas').insert(registro).select().single();
+  const btn = document.getElementById('pp-btn-salvar');
+  const rotulo = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
+  let resposta;
+  try {
+    resposta = propostaData.id
+      ? await supabase.from('propostas').update(registro).eq('id', propostaData.id).select().single()
+      : await supabase.from('propostas').insert(registro).select().single();
+  } catch (e) {
+    resposta = { error: { message: e && e.message || 'sem conexão com o banco' } };
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = rotulo; }
+  }
 
-  if (resposta.error) { showToast('Erro ao salvar: ' + resposta.error.message); return; }
+  if (resposta.error) {
+    // 42501 = o banco recusou por falta de regra de permissão (RLS). Foi o que
+    // travou o gerador desde a criação: dizer o que fazer, não o erro em inglês.
+    const semPermissao = resposta.error.code === '42501' || /row-level security/i.test(resposta.error.message || '');
+    showToast(semPermissao
+      ? 'O banco recusou a gravação: faltam as permissões da tabela de propostas. Aplique a migração 2026-12-13-propostas-permissoes.sql no Supabase.'
+      : 'Não deu para salvar: ' + resposta.error.message);
+    return;
+  }
+  // Update de um id que não existe mais (apagado em outro aparelho) volta sem linha.
+  if (!resposta.data) { propostaData.id = null; showToast('A proposta não existe mais no banco. Salve de novo para criar uma nova.'); return; }
   propostaData.id = resposta.data.id;
-  showToast('Proposta salva.');
+  showToast(`Proposta de ${cliente} salva.`);
 }
 window.salvarProposta = salvarProposta;
 
