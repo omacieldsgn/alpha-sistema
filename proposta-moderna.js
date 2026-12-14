@@ -129,6 +129,12 @@ function htmlPropostaModerna(dados, opcoes) {
   const total = ambientes.reduce((s, a) => s + a.valor, 0);
   const nMod = ambientes.reduce((s, a) => s + a.modulos.length, 0);
   const specs = (d.specs || []).filter(s => txt(s.texto));
+  /* Foto do MDF: a amostra real da chapa, anexada no formulario e ja reduzida
+     la. Entra em Materiais, acima dos tons detectados pelo texto. O nome pode
+     existir sem a foto; a foto sem nome tambem vale. */
+  const fotoMdf = d.fotoMdf && d.fotoMdf.src
+    ? { src: String(d.fotoMdf.src), nome: txt(d.fotoMdf.nome) }
+    : null;
   const parc = (d.parcelas || []).filter(p => Number(p.pct) > 0).map(p => ({ label: txt(p.label) || 'Parcela', pct: Number(p.pct) || 0 }));
   /* valor de cada parcela em centavos; a sobra do arredondamento vai na última */
   let acum = 0;
@@ -236,6 +242,7 @@ ${modo === 'embutida' ? `<script type="application/json" id="qh">${JSON.stringif
 <section id="materiais" class="sec"><div class="wrap">
   <div class="mh rv"><div><span class="lab">Materiais e processo</span><h2>Especificações <em>gerais</em></h2></div>
   <p>Padrões aplicados conforme a indicação de cada módulo no detalhamento.</p></div>
+  ${fotoMdf ? `<figure class="mdf rv"><img src="${esc(fotoMdf.src)}" alt="${esc(fotoMdf.nome || 'MDF escolhido para este projeto')}"><figcaption><b>${esc(fotoMdf.nome || 'MDF escolhido')}</b><span>Foto da chapa escolhida para este projeto.</span></figcaption></figure>` : ''}
   ${materiais.length ? `<div class="sw rv">${materiais.map(m => `<div><i style="background:${m.cor}"></i><b>${esc(m.nome)}</b><span>${esc(m.tipo)}</span></div>`).join('')}</div>
   <p class="nt rv">Tons ilustrativos na tela. A escolha final é feita com as amostras físicas.</p>` : ''}
   <div class="sp rv">${specs.map(s => `<div><h3>${esc(frase(s.titulo))}</h3><p>${esc(s.texto)}</p></div>`).join('')}</div>
@@ -396,6 +403,12 @@ picture{display:contents}
 
 #materiais{background:var(--card);border-block:1px solid var(--line)}
 .mh{display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap;margin-bottom:40px}.mh p{max-width:46ch;color:var(--mute);margin:0}
+.mdf{margin:0 0 18px;border-radius:20px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
+.mdf img{display:block;width:100%;aspect-ratio:16/7;object-fit:cover}
+.mdf figcaption{padding:14px 16px}
+.mdf b{display:block;font-size:17px;font-weight:600}
+.mdf span{display:block;font-size:13px;color:var(--mute);margin-top:2px}
+@media(max-width:560px){.mdf img{aspect-ratio:4/3}}
 .sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:14px}
 .sw div{border-radius:16px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
 .sw i{display:block;aspect-ratio:4/3;position:relative}

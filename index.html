@@ -5844,6 +5844,24 @@ body.is-colaborador #colab-warn-modal .colab-warn { color: var(--c-cream); }
    o que a proposta tem de próprio: módulos por ambiente e parcelas. */
 .pp-ajuda { font-size: 0.75rem; color: var(--ink-muted); margin: 2px 0 0; line-height: 1.45; }
 .pp-ajuda.is-alerta { color: var(--status-atrasado); }
+
+/* Foto do MDF ---------------------------------------------------------------
+   O gerador detecta os materiais pelo texto dos modulos e desenha um quadrado
+   colorido com veio falso; a proposta avisa que o tom e ilustrativo. Quando ha
+   foto da chapa, ela entra no lugar: o cliente ve a madeira que vai receber,
+   nao uma aproximacao. */
+.pp-mdf-linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+.pp-mdf-linha .input { flex: 1 1 220px; min-width: 0; }
+/* O campo de arquivo some mas continua alcancavel pelo teclado: quem o aciona
+   e o <label>, que o navegador ja associa a ele. */
+.pp-mdf-arquivo { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.pp-mdf-arquivo:focus-visible + .pp-mdf-botao { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pp-mdf-botao { cursor: pointer; }
+.pp-mdf-previa { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-3); }
+.pp-mdf-previa[hidden] { display: none; }
+.pp-mdf-previa img { width: 120px; height: 90px; object-fit: cover; border-radius: var(--radius-md); border: 1px solid var(--card-line); }
+.pp-mdf-previa figcaption { font-size: 0.75rem; color: var(--ink-muted); }
+.pp-specs-ajuda { margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--card-line); }
 .pp-modulos { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); }
 .pp-modulo {
   display: flex; flex-direction: column; gap: 6px;
@@ -7270,7 +7288,22 @@ html.is-app .app { min-height: 100dvh; }
 
           <section class="card ct-secao">
             <h2 class="ct-secao-titulo"><span class="num">3</span>Especificações gerais</h2>
-            <p class="pp-ajuda">Texto padrão da Alpha. Ajuste só o que mudar neste projeto.</p>
+            <div class="ct-campo pp-mdf">
+              <span class="field-label">Foto do MDF (opcional)</span>
+              <p class="pp-ajuda">Entra na proposta do cliente no lugar da amostra de cor simulada. Uma foto da chapa ou da amostra física, com luz boa.</p>
+              <div class="pp-mdf-linha">
+                <input type="file" id="pp-mdf-arquivo" class="pp-mdf-arquivo" accept="image/*" onchange="anexarFotoMdf(this)">
+                <label class="btn btn-secondary pp-mdf-botao" for="pp-mdf-arquivo">Escolher foto</label>
+                <input class="input" id="pp-mdf-nome" data-pp-mdf="nome" placeholder="Nome do MDF (ex: Tauari Natural)">
+              </div>
+              <figure class="pp-mdf-previa" id="pp-mdf-previa" hidden>
+                <img id="pp-mdf-img" alt="Foto do MDF anexado">
+                <figcaption id="pp-mdf-peso"></figcaption>
+                <button type="button" class="btn btn-secondary" onclick="removerFotoMdf()">Remover</button>
+              </figure>
+            </div>
+
+            <p class="pp-ajuda pp-specs-ajuda">Texto padrão da Alpha. Ajuste só o que mudar neste projeto.</p>
             <div id="pp-specs"></div>
           </section>
 
@@ -18694,6 +18727,7 @@ function _propostaVazia() {
     referencia: 'Projeto executivo / detalhamento',
     validade: '15 dias corridos',
     ambientes: [],
+    fotoMdf: null,
     specs: PROPOSTA_SPECS_PADRAO.map(s => ({ ...s })),
     parcelas: PROPOSTA_PARCELAS_PADRAO.map(p => ({ ...p }))
   };
@@ -18915,11 +18949,82 @@ function removerParcelaProposta(i) {
 }
 window.removerParcelaProposta = removerParcelaProposta;
 
+/* ---- Foto do MDF ------------------------------------------------------------
+   A foto do cliente vem do celular: 3 a 6 MB, 4000px de largura, e vai embutida
+   no arquivo que ele recebe. Por isso a imagem e reduzida aqui, uma vez, no
+   momento de anexar: 1400px no lado maior e WebP, o que a deixa em algumas
+   dezenas de KB sem perder a leitura do veio. Guardar o arquivo original seria
+   somar megabytes a cada proposta, no banco e no HTML. */
+const PP_MDF_LADO = 1400;
+
+function anexarFotoMdf(input) {
+  const arquivo = input.files && input.files[0];
+  if (!arquivo) return;
+  if (!/^image\//.test(arquivo.type)) { showToast('Escolha um arquivo de imagem.'); input.value = ''; return; }
+  const url = URL.createObjectURL(arquivo);
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    const escala = Math.min(1, PP_MDF_LADO / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * escala);
+    c.height = Math.round(img.naturalHeight * escala);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    /* WebP com queda para JPEG: se o navegador nao souber gravar WebP, toDataURL
+       devolve um PNG gigante calado, entao conferimos o que voltou. */
+    let src = c.toDataURL('image/webp', 0.78);
+    if (src.indexOf('data:image/webp') !== 0) src = c.toDataURL('image/jpeg', 0.82);
+    const nome = propostaData.fotoMdf ? propostaData.fotoMdf.nome : '';
+    propostaData.fotoMdf = { src, nome: nome || '' };
+    input.value = '';
+    _ppRenderMdf();
+    renderPropostaPreview();
+    showToast('Foto do MDF anexada.');
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    input.value = '';
+    showToast('Não consegui ler essa imagem.');
+  };
+  img.src = url;
+}
+window.anexarFotoMdf = anexarFotoMdf;
+
+function removerFotoMdf() {
+  if (!propostaData.fotoMdf) return;
+  /* Some a foto, fica o nome: trocar a imagem nao deve apagar o que foi escrito. */
+  propostaData.fotoMdf = propostaData.fotoMdf.nome ? { src: '', nome: propostaData.fotoMdf.nome } : null;
+  _ppRenderMdf();
+  renderPropostaPreview();
+}
+window.removerFotoMdf = removerFotoMdf;
+
+function _ppRenderMdf() {
+  const foto = propostaData.fotoMdf || { src: '', nome: '' };
+  const campoNome = document.getElementById('pp-mdf-nome');
+  if (campoNome && campoNome.value !== foto.nome) campoNome.value = foto.nome || '';
+  const previa = document.getElementById('pp-mdf-previa');
+  const img = document.getElementById('pp-mdf-img');
+  const peso = document.getElementById('pp-mdf-peso');
+  if (!previa || !img) return;
+  if (foto.src) {
+    img.src = foto.src;
+    previa.hidden = false;
+    /* 3/4 do comprimento em base64 e o tamanho real em bytes. */
+    if (peso) peso.textContent = Math.round(foto.src.length * 0.75 / 1024) + ' KB no arquivo';
+  } else {
+    img.removeAttribute('src');
+    previa.hidden = true;
+    if (peso) peso.textContent = '';
+  }
+}
+
 function _ppRenderTudo() {
   const form = document.getElementById('pp-form');
   if (form) form.querySelectorAll('[data-pp]').forEach(el => { el.value = propostaData[el.dataset.pp] ?? ''; });
   _ppPopularProjetos();
   _ppRenderAmbientes();
+  _ppRenderMdf();
   _ppRenderSpecs();
   _ppRenderParcelas();
   renderPropostaPreview();
@@ -18956,6 +19061,12 @@ function _cssProposta() {
 
 .pp-corpo { flex: 1; display: flex; flex-direction: column; justify-content: center; }
 .pp-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+/* Foto do MDF na pagina de especificacoes. Faixa larga e baixa: a pagina e
+   paisagem e os seis cartoes de especificacao precisam caber embaixo. */
+.pp-mdf-foto { margin: 0 0 5mm; display: grid; grid-template-columns: 52mm 1fr; gap: 5mm; align-items: center; }
+.pp-mdf-foto img { display: block; width: 52mm; height: 30mm; object-fit: cover; border-radius: 3mm; border: 0.3mm solid rgba(33,29,25,.12); }
+.pp-mdf-foto figcaption { font-size: 8pt; line-height: 1.5; }
+.pp-mdf-foto b { display: block; font-size: 10pt; font-weight: 700; }
 .pp-grid2-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; align-items: center; }
 
 .pp-card {
@@ -19069,6 +19180,11 @@ function _ppPaginas() {
     <h2 class="pp-titulo">Especificações gerais</h2>
     <hr class="pp-regua">
     <div class="pp-corpo">
+      ${propostaData.fotoMdf && propostaData.fotoMdf.src ? `
+      <figure class="pp-mdf-foto">
+        <img src="${propostaData.fotoMdf.src}" alt="">
+        <figcaption><b>${_esc(propostaData.fotoMdf.nome || 'MDF escolhido')}</b>Foto da chapa escolhida para este projeto. O tom final é conferido com a amostra física.</figcaption>
+      </figure>` : ''}
       <div class="pp-grid2">
         ${propostaData.specs.map(s => `
           <div class="pp-card">
@@ -19235,6 +19351,12 @@ function initProposta() {
     document.getElementById('pp-form').addEventListener('input', e => {
       const d = e.target.dataset;
       if (d.pp) propostaData[d.pp] = e.target.value;
+      else if (d.ppMdf) {
+        /* O nome pode ser digitado antes da foto; guardo do mesmo jeito, e a
+           proposta mostra o nome sozinho se nunca vier imagem. */
+        if (!propostaData.fotoMdf) propostaData.fotoMdf = { src: '', nome: '' };
+        propostaData.fotoMdf.nome = e.target.value;
+      }
       else if (d.ppSpec) propostaData.specs[+d.ppSpec].texto = e.target.value;
       else if (d.ppParc) propostaData.parcelas[+d.ppParc][d.ppParcfield] = d.ppParcfield === 'pct' ? Number(e.target.value) : e.target.value;
       else if (d.ppMod) propostaData.ambientes[+d.ppAmb].modulos[+d.ppMod][d.ppModfield] = e.target.value;
@@ -19347,6 +19469,7 @@ async function salvarProposta() {
       referencia: propostaData.referencia,
       validade: propostaData.validade,
       ambientes: propostaData.ambientes,
+      fotoMdf: propostaData.fotoMdf || null,
       specs: propostaData.specs,
       parcelas: propostaData.parcelas
     },
@@ -19432,6 +19555,7 @@ async function carregarProposta(id) {
     referencia: d.referencia || '',
     validade: d.validade || '',
     ambientes: Array.isArray(d.ambientes) ? d.ambientes : [],
+    fotoMdf: d.fotoMdf && d.fotoMdf.src ? d.fotoMdf : (d.fotoMdf || null),
     specs: Array.isArray(d.specs) && d.specs.length ? d.specs : PROPOSTA_SPECS_PADRAO.map(s => ({ ...s })),
     parcelas: Array.isArray(d.parcelas) && d.parcelas.length ? d.parcelas : PROPOSTA_PARCELAS_PADRAO.map(p => ({ ...p }))
   };
