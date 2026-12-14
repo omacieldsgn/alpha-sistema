@@ -14,5 +14,9 @@ backups/
 # Cópias de segurança locais (não vão para o GitHub)
 _backups/
 
-# Quadros antigos da capa (a proposta agora leva a animação embutida)
-proposta-midia/
+# Quadros da capa da proposta: vao para o deploy porque o link do cliente
+# (api/proposta.js) os carrega de la, em 65 quadros na resolucao original.
+# Os quadros soltos ficam so aqui, como origem para reencodar: o que vai para o
+# deploy sao os dois videos da capa, montados a partir deles.
+proposta-midia/h/
+proposta-midia/v/

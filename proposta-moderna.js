@@ -104,8 +104,14 @@ function htmlPropostaModerna(dados, opcoes) {
   /* Capa animada: embutida no próprio arquivo (padrão, funciona offline e sem
      hospedagem), num endereço público (midia: 'https://…/proposta-midia/') ou
      desligada (midia: false). */
-  const modo = o.midia === false ? 'nenhuma' : (o.midia ? 'url' : 'embutida');
+  /* 'video' e o modo do link: a capa e um <video> que toca sozinho, sem
+     depender de JavaScript. A sequencia de quadros precisa de script para
+     pintar o canvas, e por isso ela morre nas previas de arquivo do iPhone,
+     do WhatsApp e do Gmail, que mostram o HTML mas nao rodam script. */
+  const modo = o.midia === false ? 'nenhuma'
+    : (o.video ? 'video' : (o.midia ? 'url' : 'embutida'));
   const midia = modo === 'url' ? String(o.midia).replace(/\/?$/, '/') : '';
+  const video = modo === 'video' ? String(o.video).replace(/\/?$/, '/') : '';
   const temMidia = modo !== 'nenhuma';
   const quadros = modo === 'embutida' ? QH.length : (o.quadros || 65);
   const emitida = o.emitidaEm ? new Date(o.emitidaEm) : new Date();
@@ -183,9 +189,9 @@ ${DEFS}
   <div class="lk"><a href="#empresa">A Alpha</a><a href="#materiais">Materiais</a><a href="#ambientes">Ambientes</a><a href="#investimento">Investimento</a><a href="#contato">Próximos passos</a></div>
 </div></nav>
 
-<header id="capa"${temMidia ? ` data-midia="${esc(midia || 'embutida')}" data-quadros="${quadros}"` : ' class="sem-midia"'}>
+<header id="capa"${modo === 'video' ? ' class="capa-video"' : (temMidia ? ` data-midia="${esc(midia || 'embutida')}" data-quadros="${quadros}"` : ' class="sem-midia"')}>
  <div class="pin" id="pin">
-  <canvas id="bg" aria-hidden="true"></canvas>
+  ${modo === 'video' ? `<video id="bg" autoplay muted loop playsinline preload="auto" poster="${esc(video)}capa-h.webp" aria-hidden="true"><source src="${esc(video)}capa-v.mp4" media="(max-aspect-ratio: 4/5)" type="video/mp4"><source src="${esc(video)}capa-h.mp4" type="video/mp4"></video>` : '<canvas id=\"bg\" aria-hidden=\"true\"></canvas>'}
   ${temMidia ? '' : simbolo('#9E7A46', 'marca')}
   <div class="ctop st"><div class="wrap">
     <div class="lg">${simbolo('#C39A5C')}<div>${palavra('w')}<span>MÓVEIS PLANEJADOS</span></div></div>
@@ -202,7 +208,7 @@ ${DEFS}
       <div><b>Investimento</b><span>${brl(total)}</span></div>
     </div>
   </div></div>
-  ${temMidia ? `<div class="fin" id="fin" aria-hidden="true"><small>Nossa fábrica · ${esc(endereco[0] || '')}</small><b>${esc(endereco.slice(1).join(', '))}</b></div>
+  ${temMidia && modo !== 'video' ? `<div class="fin" id="fin" aria-hidden="true"><small>Nossa fábrica · ${esc(endereco[0] || '')}</small><b>${esc(endereco.slice(1).join(', '))}</b></div>
   <div class="hint" id="hint" aria-hidden="true"><span>Role para entrar</span><div class="cue"></div></div>
   <div class="prog" id="prog"></div>` : ''}
  </div>
@@ -283,7 +289,7 @@ ${modo === 'embutida' ? `<script type="application/json" id="qh">${JSON.stringif
   <span>${esc(C.nomeFantasia)} · ${esc(cliente)}</span>
 </div></footer>
 
-<script>${JS}</script>
+<script>${JS(modo === 'video' ? JS_CAPA_VIDEO : JS_CAPA_QUADROS)}</script>
 </body>
 </html>`;
 }
@@ -322,8 +328,16 @@ nav .lk a:hover,nav .lk a.act{color:var(--ink);background:rgba(169,130,90,.16)}
 @media(max-width:760px){nav .brand .w{display:none}nav .wrap{gap:8px}}
 
 #capa{position:relative;color:var(--branco);background:var(--graf)}
-.js #capa[data-midia]{height:320svh}
-.pin{position:relative;height:100svh;min-height:600px;overflow:hidden;isolation:isolate;background:var(--graf) center/cover no-repeat}
+/* vh antes de svh de proposito: num navegador de celular mais antigo, que nao
+   conhece svh, a declaracao inteira seria descartada e a capa perderia a altura
+   de rolagem — o canvas ficaria parado no ultimo quadro. O vh serve de piso. */
+.js #capa[data-midia]{height:320vh;height:320svh}
+/* Capa em video: uma tela so. Nao ha quadro para avancar com a rolagem,
+   entao o vao de 320vh e o sticky perdem a razao de existir. */
+#capa.capa-video,.js #capa.capa-video{height:auto}
+#capa.capa-video .pin{position:relative}
+video#bg{object-fit:cover}
+.pin{position:relative;height:100vh;height:100svh;min-height:600px;overflow:hidden;isolation:isolate;background:var(--graf) center/cover no-repeat}
 .js #capa[data-midia] .pin{position:sticky;top:0}
 #bg{position:absolute;inset:0;width:100%;height:100%;z-index:-2;display:block}
 .pin::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(20,17,15,.55) 0%,rgba(20,17,15,0) 26%,rgba(20,17,15,.15) 50%,rgba(20,17,15,.92) 100%),linear-gradient(90deg,rgba(20,17,15,.55),rgba(20,17,15,0) 60%)}
@@ -468,29 +482,10 @@ footer q{font-family:var(--ser);font-style:italic;font-size:22px;color:#E6DED2;q
 }`;
 
 /* ---- Script de animação (não carrega dados: só lê o HTML já pronto) ------------ */
-const JS = `{
-const $=id=>document.getElementById(id),root=document.documentElement,mq=matchMedia('(prefers-reduced-motion: reduce)');
-let reduce=mq.matches;
-const brl=c=>(c/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-
-/* abas dos ambientes */
-const tabs=$('tabs'),bt=[...tabs.children];
-const show=i=>{bt.forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1;$('p'+j).classList.toggle('on',j===i)})};
-tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(bt.indexOf(b))});
-tabs.addEventListener('keydown',e=>{if(!/Arrow(Left|Right|Up|Down)/.test(e.key))return;e.preventDefault();const c=bt.findIndex(b=>b.getAttribute('aria-selected')==='true'),n=(c+(/Right|Down/.test(e.key)?1:-1)+bt.length)%bt.length;show(n);bt[n].focus();bt[n].scrollIntoView({block:'nearest',inline:'nearest'})});
-
-/* entrada das seções + contador do total */
-const tot=document.querySelector('[data-total]'),cents=+tot.dataset.total;let counted=false;
-const count=()=>{if(counted||reduce)return;counted=true;const el=$('cnt'),t0=performance.now();const f=t=>{const p=Math.min(1,(t-t0)/1600);el.textContent=brl(Math.round(cents*(1-(1-p)**3)));if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)};
-const io=new IntersectionObserver(es=>es.forEach(x=>{if(x.isIntersecting){x.target.classList.add('in');if(x.target.contains(tot))count();io.unobserve(x.target)}}),{threshold:.15});
-document.querySelectorAll('.rv').forEach(el=>io.observe(el));
-
-/* menu */
-const nav=$('nav'),links=[...nav.querySelectorAll('.lk a')];
-const secIO=new IntersectionObserver(es=>es.forEach(x=>{if(x.isIntersecting)links.forEach(l=>l.classList.toggle('act',l.getAttribute('href')==='#'+x.target.id))}),{rootMargin:'-45% 0px -50% 0px'});
-document.querySelectorAll('main>section').forEach(s=>secIO.observe(s));
-
-/* capa: quadros do vídeo pintados conforme a rolagem */
+/* O bloco da capa em quadros fica de fora quando a capa e um <video>:
+   chamar getContext('2d') num <video> lanca erro e levaria junto o menu,
+   as abas e a contagem do total. */
+const JS_CAPA_QUADROS = `/* capa: quadros do vídeo pintados conforme a rolagem */
 const cap=$('capa'),pin=$('pin'),cv=$('bg'),cx=cv.getContext('2d'),intro=$('intro'),cbot=$('cbot'),fin=$('fin'),hint=$('hint'),bar=$('prog');
 const base=cap.dataset.midia,dir=matchMedia('(max-aspect-ratio: 4/5)').matches?'v':'h',emb=base==='embutida';
 const Q=emb?JSON.parse($('q'+dir).textContent):null,N=emb?Q.length:(+cap.dataset.quadros||0);
@@ -526,6 +521,42 @@ if(reduce)load(N-1);else loadAll();
 const onPref=e=>{reduce=e.matches;root.classList.toggle('rm',reduce);if(reduce){clearUI();load(N-1)}else{cur=-1;loadAll()}need=true;size();onScroll()};
 mq.addEventListener?mq.addEventListener('change',onPref):mq.addListener(onPref);
 
+`;
+/* No modo video a abertura ainda precisa de cap e intro, e de base nulo
+   para tocar de imediato em vez de esperar o primeiro quadro. */
+const JS_CAPA_VIDEO = [
+  "",
+  "const cap=$('capa'),intro=$('intro'),base=null;",
+  "/* Rede de seguranca, nao dependencia: quem escolhe o video e o atributo",
+  "   media do <source>, que funciona sem script. Firefox ignora esse atributo",
+  "   em video e fica com o primeiro da lista; aqui, havendo script, corrige. */",
+  "{const vd=$('bg'),quer=matchMedia('(max-aspect-ratio: 4/5)').matches?'capa-v.mp4':'capa-h.mp4';",
+  " if(vd&&vd.currentSrc&&vd.currentSrc.indexOf(quer)<0){vd.src=vd.currentSrc.replace(/capa-[hv][.]mp4/,quer);const p=vd.play();if(p&&p.catch)p.catch(function(){})}}",
+  ""
+].join('\n');
+const JS = capa => `{
+const $=id=>document.getElementById(id),root=document.documentElement,mq=matchMedia('(prefers-reduced-motion: reduce)');
+let reduce=mq.matches;
+const brl=c=>(c/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+/* abas dos ambientes */
+const tabs=$('tabs'),bt=[...tabs.children];
+const show=i=>{bt.forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1;$('p'+j).classList.toggle('on',j===i)})};
+tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(bt.indexOf(b))});
+tabs.addEventListener('keydown',e=>{if(!/Arrow(Left|Right|Up|Down)/.test(e.key))return;e.preventDefault();const c=bt.findIndex(b=>b.getAttribute('aria-selected')==='true'),n=(c+(/Right|Down/.test(e.key)?1:-1)+bt.length)%bt.length;show(n);bt[n].focus();bt[n].scrollIntoView({block:'nearest',inline:'nearest'})});
+
+/* entrada das seções + contador do total */
+const tot=document.querySelector('[data-total]'),cents=+tot.dataset.total;let counted=false;
+const count=()=>{if(counted||reduce)return;counted=true;const el=$('cnt'),t0=performance.now();const f=t=>{const p=Math.min(1,(t-t0)/1600);el.textContent=brl(Math.round(cents*(1-(1-p)**3)));if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)};
+const io=new IntersectionObserver(es=>es.forEach(x=>{if(x.isIntersecting){x.target.classList.add('in');if(x.target.contains(tot))count();io.unobserve(x.target)}}),{threshold:.15});
+document.querySelectorAll('.rv').forEach(el=>io.observe(el));
+
+/* menu */
+const nav=$('nav'),links=[...nav.querySelectorAll('.lk a')];
+const secIO=new IntersectionObserver(es=>es.forEach(x=>{if(x.isIntersecting)links.forEach(l=>l.classList.toggle('act',l.getAttribute('href')==='#'+x.target.id))}),{rootMargin:'-45% 0px -50% 0px'});
+document.querySelectorAll('main>section').forEach(s=>secIO.observe(s));
+
+${capa}
 /* abertura */
 const steps=reduce?[[1.4,()=>{intro.classList.add('out');cap.classList.add('go')}],[1.7,()=>intro.classList.add('gone')]]
  :[[2.5,()=>intro.classList.add('out')],[2.85,()=>cap.classList.add('go')],[3.8,()=>intro.classList.add('gone')]];

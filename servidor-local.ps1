@@ -3,7 +3,9 @@ $ErrorActionPreference = 'Stop'
 $raiz = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\') + '\'
 $url = 'http://localhost:8080/'
 $tipos = @{ '.html'='text/html; charset=utf-8'; '.js'='text/javascript; charset=utf-8'; '.css'='text/css; charset=utf-8'
-  '.json'='application/json; charset=utf-8'; '.svg'='image/svg+xml'; '.png'='image/png'; '.ico'='image/x-icon'; '.xml'='application/xml' }
+  '.json'='application/json; charset=utf-8'; '.svg'='image/svg+xml'; '.png'='image/png'; '.ico'='image/x-icon'; '.xml'='application/xml'
+  '.webp'='image/webp'; '.jpg'='image/jpeg'; '.jpeg'='image/jpeg'; '.gif'='image/gif'; '.woff2'='font/woff2'
+  '.mp4'='video/mp4'; '.webm'='video/webm' }
 
 $servidor = New-Object Net.HttpListener
 $servidor.Prefixes.Add($url)

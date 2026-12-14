@@ -6320,7 +6320,7 @@ body.is-tv.tv-cursor-oculto, body.is-tv.tv-cursor-oculto * { cursor: none !impor
   --tv-accent-ink: #211D19;
   --tv-late: #E39A8C;
   position: fixed; inset: 0; z-index: 900;
-  background: radial-gradient(120% 90% at 85% 0%, #2B241C 0%, var(--tv-bg) 55%);
+  background: var(--tv-bg);
   color: var(--tv-ink);
   font-family: var(--font-ui);
   font-size: clamp(12px, 1.05vw, 44px);
@@ -6328,6 +6328,34 @@ body.is-tv.tv-cursor-oculto, body.is-tv.tv-cursor-oculto * { cursor: none !impor
   overflow: hidden;
 }
 .tv[hidden] { display: none; }
+/* Fundo: a foto do galpao em duas camadas separadas, porque o painel por cima
+   e cheio e varios blocos (.tv-direc, por exemplo) sao translucidos. A foto
+   entra nitida, so um pouco dessaturada, e quem escurece e o veu;
+   o veu por cima e mais fechado no topo e no rodape, que e onde ficam o
+   relogio e a faixa de avisos. Calibrado na tela: a foto aparece o bastante
+   para se reconhecer o galpao, e os blocos de informacao continuam legiveis
+   porque tem fundo proprio por cima. */
+.tv::before {
+  content: ''; position: absolute; inset: 0; z-index: 0;
+  background: url('galpao-tv.webp') center / cover no-repeat;
+  /* Sem desfoque e sem escala: a origem tem 1600x1200 e numa TV 1080p ja
+     sobe para 1920 de largura, entao qualquer borrao ou ampliacao extra
+     aparece como falta de nitidez. Quem escurece e o veu do ::after, que
+     nao mexe no detalhe da foto; brightness aqui so achatava o contraste. */
+  filter: saturate(.9);
+}
+.tv::after {
+  content: ''; position: absolute; inset: 0; z-index: 0;
+  background:
+    linear-gradient(180deg,
+      rgb(21 18 15 / .84) 0%,
+      rgb(21 18 15 / .42) 26%,
+      rgb(21 18 15 / .42) 68%,
+      rgb(21 18 15 / .84) 100%),
+    radial-gradient(120% 90% at 85% 0%, rgb(43 36 28 / .45) 0%, rgb(21 18 15 / .60) 55%);
+}
+/* O palco sobe acima das duas camadas de fundo. */
+.tv-palco { position: relative; z-index: 1; }
 .tv svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .tv-palco {
   height: 100%; display: grid;
@@ -19241,11 +19269,17 @@ window.imprimirProposta = imprimirProposta;
 /* ---- Proposta moderna: o arquivo que vai para o cliente --------------------
    Gerada por proposta-moderna.js com os mesmos dados do formulário.
    O PDF A4 (imprimirProposta) continua com o layout de páginas acima.
-   A capa animada vai embutida no próprio arquivo: funciona offline, com o
-   sistema rodando local ou na Vercel, sem hospedar nada. */
+   A capa é um vídeo que toca sozinho, servido pela Vercel. Antes ia embutida
+   como sequência de quadros pintada num canvas: funcionava no computador e
+   morria no celular, porque as prévias de arquivo do iPhone, do WhatsApp e do
+   Gmail mostram o HTML mas não rodam script. <video autoplay> não precisa de
+   script nenhum. O endereço é absoluto porque o sistema também roda local. */
 function _ppHtmlCliente() {
+  /* Dentro da função de propósito: PROPOSTA_LINK_BASE só é declarada adiante,
+     e ler no topo do script daria ReferenceError antes de tudo carregar. */
+  const video = PROPOSTA_LINK_BASE.replace(/\/api\/.*$/, '/proposta-midia/');
   return typeof window.htmlPropostaModerna === 'function'
-    ? window.htmlPropostaModerna(propostaData, { contratada: CONTRATADA, fixo: PROPOSTA_FIXO })
+    ? window.htmlPropostaModerna(propostaData, { contratada: CONTRATADA, fixo: PROPOSTA_FIXO, video })
     : _htmlPropostaCompleta();
 }
 

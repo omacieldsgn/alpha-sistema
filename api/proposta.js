@@ -37,8 +37,12 @@ module.exports = async (req, res) => {
     if (!dados.cliente) dados.cliente = p.cliente_nome;
     const base = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
 
+    // A capa e um video que toca sozinho, servido por este mesmo deploy.
+    // A sequencia de quadros exigia JavaScript para pintar o canvas e por isso
+    // nao aparecia nas previas de arquivo do celular; <video autoplay> nao exige.
     const html = htmlPropostaModerna(dados, {
       emitidaEm: p.updated_at || p.created_at,
+      video: `${base}/proposta-midia/`,
       imagemOg: `${base}/proposta-og.jpg`
     });
     // Curto de propósito: se a proposta for corrigida no sistema, o link mostra a versão nova.
