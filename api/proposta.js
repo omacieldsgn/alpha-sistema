@@ -42,7 +42,6 @@ module.exports = async (req, res) => {
     // nao aparecia nas previas de arquivo do celular; <video autoplay> nao exige.
     const html = htmlPropostaModerna(dados, {
       emitidaEm: p.updated_at || p.created_at,
-      video: `${base}/proposta-midia/`,
       imagemOg: `${base}/proposta-og.jpg`
     });
     // Curto de propósito: se a proposta for corrigida no sistema, o link mostra a versão nova.
