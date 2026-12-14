@@ -14,9 +14,9 @@ backups/
 # Cópias de segurança locais (não vão para o GitHub)
 _backups/
 
-# Quadros da capa da proposta: vao para o deploy porque o link do cliente
-# (api/proposta.js) os carrega de la, em 65 quadros na resolucao original.
-# Os quadros soltos ficam so aqui, como origem para reencodar: o que vai para o
-# deploy sao os dois videos da capa, montados a partir deles.
+# Os 65 quadros soltos de cada orientacao ficam so nesta maquina: servem de
+# origem para reencodar a capa. O que vai para o repositorio e a animacao ja
+# montada (proposta-midia/capa-h.webp e capa-v.webp), que o gerador embute no
+# arquivo do cliente.
 proposta-midia/h/
 proposta-midia/v/

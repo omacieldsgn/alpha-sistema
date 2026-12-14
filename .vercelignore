@@ -1,0 +1,14 @@
+# O que nao precisa subir para a Vercel.
+# A CLI da Vercel nao le o .gitignore: le este arquivo. Sem ele, os 130
+# quadros soltos da capa (5 MB) e as copias locais iriam junto a cada deploy.
+node_modules
+.git
+.claude
+.agents
+_backups
+backups
+proposta-midia/h
+proposta-midia/v
+*.ps1
+*.bat
+desktop.ini
