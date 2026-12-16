@@ -129,12 +129,14 @@ function htmlPropostaModerna(dados, opcoes) {
   const total = ambientes.reduce((s, a) => s + a.valor, 0);
   const nMod = ambientes.reduce((s, a) => s + a.modulos.length, 0);
   const specs = (d.specs || []).filter(s => txt(s.texto));
-  /* Foto do MDF: a amostra real da chapa, anexada no formulario e ja reduzida
-     la. Entra em Materiais, acima dos tons detectados pelo texto. O nome pode
-     existir sem a foto; a foto sem nome tambem vale. */
-  const fotoMdf = d.fotoMdf && d.fotoMdf.src
-    ? { src: String(d.fotoMdf.src), nome: txt(d.fotoMdf.nome) }
-    : null;
+  /* Fotos do MDF: as amostras reais das chapas, anexadas no formulario e ja
+     reduzidas la. Entram em Materiais, acima dos tons detectados pelo texto.
+     Quase sempre sao duas ou tres — projeto de marcenaria combina tons. A foto
+     sem nome vale; e o aceita tambem a proposta antiga, de uma foto so. */
+  const listaMdf = Array.isArray(d.fotosMdf) ? d.fotosMdf : (d.fotoMdf ? [d.fotoMdf] : []);
+  const fotosMdf = listaMdf
+    .filter(m => m && m.src)
+    .map(m => ({ src: String(m.src), nome: txt(m.nome) }));
   const parc = (d.parcelas || []).filter(p => Number(p.pct) > 0).map(p => ({ label: txt(p.label) || 'Parcela', pct: Number(p.pct) || 0 }));
   /* valor de cada parcela em centavos; a sobra do arredondamento vai na última */
   let acum = 0;
@@ -242,7 +244,8 @@ ${modo === 'embutida' ? `<script type="application/json" id="qh">${JSON.stringif
 <section id="materiais" class="sec"><div class="wrap">
   <div class="mh rv"><div><span class="lab">Materiais e processo</span><h2>Especificações <em>gerais</em></h2></div>
   <p>Padrões aplicados conforme a indicação de cada módulo no detalhamento.</p></div>
-  ${fotoMdf ? `<figure class="mdf rv"><img src="${esc(fotoMdf.src)}" alt="${esc(fotoMdf.nome || 'MDF escolhido para este projeto')}"><figcaption><b>${esc(fotoMdf.nome || 'MDF escolhido')}</b><span>Foto da chapa escolhida para este projeto.</span></figcaption></figure>` : ''}
+  ${fotosMdf.length ? `<div class="mdf rv">${fotosMdf.map(m => `<figure><img src="${esc(m.src)}" alt="${esc(m.nome || 'Amostra de MDF do projeto')}"><figcaption>${esc(m.nome || 'MDF escolhido')}</figcaption></figure>`).join('')}</div>
+  <p class="nt rv">${fotosMdf.length > 1 ? 'Combinação escolhida para este projeto' : 'Chapa escolhida para este projeto'}, fotografada na fábrica. O tom final é conferido com a amostra física.</p>` : ''}
   ${materiais.length ? `<div class="sw rv">${materiais.map(m => `<div><i style="background:${m.cor}"></i><b>${esc(m.nome)}</b><span>${esc(m.tipo)}</span></div>`).join('')}</div>
   <p class="nt rv">Tons ilustrativos na tela. A escolha final é feita com as amostras físicas.</p>` : ''}
   <div class="sp rv">${specs.map(s => `<div><h3>${esc(frase(s.titulo))}</h3><p>${esc(s.texto)}</p></div>`).join('')}</div>
@@ -403,12 +406,14 @@ picture{display:contents}
 
 #materiais{background:var(--card);border-block:1px solid var(--line)}
 .mh{display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap;margin-bottom:40px}.mh p{max-width:46ch;color:var(--mute);margin:0}
-.mdf{margin:0 0 18px;border-radius:20px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
-.mdf img{display:block;width:100%;aspect-ratio:16/7;object-fit:cover}
-.mdf figcaption{padding:14px 16px}
-.mdf b{display:block;font-size:17px;font-weight:600}
-.mdf span{display:block;font-size:13px;color:var(--mute);margin-top:2px}
-@media(max-width:560px){.mdf img{aspect-ratio:4/3}}
+/* As amostras lado a lado: e a combinacao que se le, nao cada chapa sozinha.
+   Uma so ocupa a largura inteira, e dai a foto ganha uma faixa mais baixa. */
+.mdf{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:0 0 14px}
+.mdf figure{margin:0;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
+.mdf img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.mdf figure:only-child img{aspect-ratio:16/7}
+.mdf figcaption{padding:12px 14px;font-size:15px;font-weight:600}
+@media(max-width:560px){.mdf{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.mdf figure:only-child{grid-column:1/-1}.mdf figcaption{font-size:13px;padding:10px 12px}}
 .sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:14px}
 .sw div{border-radius:16px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
 .sw i{display:block;aspect-ratio:4/3;position:relative}
