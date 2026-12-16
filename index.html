@@ -8045,7 +8045,7 @@ html.is-app .app { min-height: 100dvh; }
       </div>
       <div>
         <h3 id="exp-titulo">Gerar PDF</h3>
-        <p>O navegador salva o arquivo. Siga os passos abaixo — leva alguns segundos.</p>
+        <p>O arquivo é gerado aqui e cai direto na pasta de downloads. Leva alguns segundos.</p>
       </div>
       <button type="button" class="modal-close" onclick="fecharExportacao()" aria-label="Fechar">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -8060,19 +8060,20 @@ html.is-app .app { min-height: 100dvh; }
         </li>
         <li class="exp-passo" id="exp-p2" data-estado="espera">
           <span class="exp-marca" aria-hidden="true"></span>
-          <div><strong>Janela de impressão</strong><span class="exp-detalhe">Aguardando o documento ficar pronto.</span></div>
+          <div><strong>Páginas desenhadas</strong><span class="exp-detalhe">Aguardando o documento ficar pronto.</span></div>
         </li>
         <li class="exp-passo" id="exp-p3" data-estado="espera">
           <span class="exp-marca" aria-hidden="true"></span>
-          <div><strong>Salvar como PDF</strong><span class="exp-detalhe">Em “Destino”, escolha Salvar como PDF e clique em Salvar.</span></div>
+          <div><strong>Arquivo salvo</strong><span class="exp-detalhe">O PDF vai para a pasta de downloads.</span></div>
         </li>
       </ol>
       <p class="exp-alerta" id="exp-alerta" role="status" hidden></p>
     </div>
     <div class="modal-footer exp-footer">
       <button type="button" class="btn btn-ghost" onclick="baixarDocumentoHtml()">Baixar HTML</button>
+      <button type="button" class="btn btn-ghost" onclick="repetirImpressao()">Usar a impressão</button>
       <button type="button" class="btn btn-secondary" onclick="abrirDocumentoEmAba()">Abrir em nova aba</button>
-      <button type="button" class="btn btn-primary" onclick="repetirImpressao()">Abrir impressão</button>
+      <button type="button" class="btn btn-primary" onclick="repetirPdf()">Gerar de novo</button>
     </div>
   </div>
 </div>
@@ -18475,6 +18476,201 @@ function _expAlerta(msg) {
   el.textContent = msg || '';
 }
 
+/* ---- PDF de verdade, sem passar pela janela de impressao -------------------
+   O caminho antigo montava o documento e chamava print(): quem exportava tinha
+   de achar 'Salvar como PDF' no campo Destino, e sair de la com o arquivo certo.
+   Funcionava, mas e um pedagio em cada contrato enviado.
+
+   Agora o arquivo e escrito aqui. O documento e desenhado num canvas e colado
+   em paginas A4 por jsPDF. Isso tem um custo honesto: o texto do PDF vira
+   imagem, entao nao da para selecionar nem buscar dentro dele. A alternativa
+   seria redesenhar o contrato inteiro na API de texto do jsPDF — um segundo
+   renderizador, que teria de ser editado junto com o HTML a cada mudanca e
+   acabaria divergindo. Entre texto selecionavel e um so documento de verdade,
+   escolhi o segundo; a impressao continua ali no painel para quem precisar do
+   PDF em texto.
+
+   As bibliotecas ficam em vendor/ e sao carregadas so na primeira exportacao:
+   sao 600 KB que nao tem por que pesar na abertura do sistema. */
+const PDF_LIBS = ['vendor/html2canvas.min.js', 'vendor/jspdf.umd.min.js'];
+/* Cada pagina e desenhada sozinha, nao o documento inteiro de uma vez. Sai mais
+   nitido — 240 DPI em vez dos 192 que um canvas unico comportaria — e nao
+   esbarra no teto de area de canvas do Safari do iPhone, que acima de uns 16,7
+   milhoes de pixels devolve um canvas em branco sem dar erro. A escala cede
+   sozinha se alguma pagina sair alta demais. */
+const PDF_ESCALA = 2.5;                 // 240 DPI na folha A4
+const PDF_JPEG = 0.85;                  // medido: 2,2 MB num contrato de 5 paginas
+const PDF_MAX_PX = 1.6e7;
+/* Geometria da folha. Cada documento traz a sua, porque o contrato e A4 em pe
+   com margem (@page 12mm/18mm) e a proposta e A4 deitada com margem zero, em
+   slides que ja tem o tamanho exato da folha. O padrao e o contrato. */
+const PDF_MM = { larg: 210, alt: 297, topo: 12, base: 18, orientacao: 'portrait' };
+
+function _expCarregarLibs() {
+  if (window.html2canvas && window.jspdf) return Promise.resolve();
+  return PDF_LIBS.reduce((fila, src) => fila.then(() => new Promise((ok, falha) => {
+    const el = document.createElement('script');
+    el.src = src;
+    el.onload = ok;
+    el.onerror = () => falha(new Error('Não consegui carregar ' + src));
+    document.head.appendChild(el);
+  })), Promise.resolve());
+}
+
+/* Onde o papel pode ser cortado sem partir nada. Em vez de uma lista de classes
+   que envelhece, pergunto ao proprio CSS quem pediu para nao ser dividido:
+   break-inside: avoid ja esta escrito nas clausulas, nos blocos e no fecho. */
+function _expCortesSeguros(doc) {
+  const proibidos = [];
+  doc.body.querySelectorAll('*').forEach(el => {
+    const cs = doc.defaultView.getComputedStyle(el);
+    if (cs.breakInside !== 'avoid' && cs.pageBreakInside !== 'avoid') return;
+    const r = el.getBoundingClientRect();
+    if (r.height <= 0) return;
+    const topo = r.top + doc.documentElement.scrollTop + doc.body.scrollTop;
+    proibidos.push([topo, topo + r.height]);
+  });
+  return proibidos;
+}
+
+/* Maior corte possivel ate 'limite' que nao caia dentro de um bloco indivisivel. */
+function _expMelhorCorte(limite, proibidos, inicio) {
+  let corte = limite;
+  let mexeu = true;
+  let voltas = 0;
+  while (mexeu && voltas++ < 200) {
+    mexeu = false;
+    for (const [a, z] of proibidos) {
+      if (corte > a && corte < z) { corte = a; mexeu = true; }
+    }
+  }
+  /* Bloco mais alto que uma pagina inteira: nao ha corte limpo, entao corto no
+     limite mesmo. Melhor uma clausula partida do que uma pagina em branco. */
+  return corte > inicio ? corte : limite;
+}
+
+async function _expGerarPdf() {
+  if (!_expDoc) return;
+  _expAlerta('');
+  _expLimpar();
+  _expPasso(1, 'ativo', 'Montando as páginas em A4…');
+  _expPasso(2, 'espera', 'Aguardando o documento ficar pronto.');
+  _expPasso(3, 'espera', 'O PDF vai para a pasta de downloads.');
+
+  const f = document.createElement('iframe');
+  f.id = 'exp-iframe';
+  f.setAttribute('aria-hidden', 'true');
+  f.setAttribute('title', 'Documento para exportação');
+  /* Fora da tela, com a largura de uma folha: num iframe estreito o documento
+     quebraria antes de ser desenhado. Nada de display:none — elemento sem caixa
+     nao e desenhado pelo html2canvas. */
+  /* Largura da folha em pixels de CSS (96 por polegada), para o documento
+     quebrar igual ao que vai sair impresso. */
+  const largFolha = Math.round(((_expDoc.pagina || PDF_MM).larg / 25.4) * 96);
+  f.style.cssText = 'position:fixed;left:-10000px;top:0;height:1400px;border:0;pointer-events:none;width:' + largFolha + 'px;';
+  document.body.appendChild(f);
+
+  try {
+    await _expCarregarLibs();
+    await new Promise(ok => {
+      f.onload = ok;
+      f.srcdoc = _expDoc.construir(false);
+      _expTimers.push(setTimeout(ok, 6000));
+    });
+    const d = f.contentDocument;
+    if (!d || !d.body) throw new Error('O documento não ficou pronto.');
+
+    /* Fonte do Google indisponivel nao trava a exportacao: passados 2,5s sai
+       com a fonte de sistema, que e melhor do que nao sair. */
+    await Promise.race([
+      d.fonts ? d.fonts.ready : Promise.resolve(),
+      new Promise(ok => _expTimers.push(setTimeout(ok, 2500)))
+    ]);
+    await new Promise(ok => _expTimers.push(setTimeout(ok, 120)));
+
+    const P = Object.assign({}, PDF_MM, _expDoc.pagina || {});
+    const largCss = d.body.scrollWidth;
+    const altCss = Math.max(d.body.scrollHeight, d.documentElement.scrollHeight);
+    const proibidos = _expCortesSeguros(d);
+    /* A largura do corpo representa os 210mm da folha; dai sai a altura util. */
+    const pagCss = largCss * (P.alt - P.topo - P.base) / P.larg;
+    const mmPorCss = P.larg / largCss;
+
+    _expPasso(1, 'ok', _expDoc.nome);
+    _expPasso(2, 'ativo', 'Desenhando as páginas…');
+
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: P.orientacao, compress: true });
+    let pagina = 0;
+
+    /* Documento que ja vem paginado — a proposta, em slides do tamanho exato da
+       folha. Desenho um slide por pagina, sem cortar nada: na tela eles tem 6mm
+       de respiro entre si, e fatiar por altura acumularia esse erro. */
+    if (_expDoc.seletorPaginas) {
+      const folhas = [...d.querySelectorAll(_expDoc.seletorPaginas)];
+      if (!folhas.length) throw new Error('O documento não tem páginas para exportar.');
+      for (const folha of folhas) {
+        const escala = Math.min(PDF_ESCALA, Math.sqrt(PDF_MAX_PX / Math.max(1, folha.offsetWidth * folha.offsetHeight)));
+        const canvas = await window.html2canvas(folha, {
+          scale: escala, backgroundColor: '#FFFFFF', useCORS: true, logging: false
+        });
+        if (pagina > 0) pdf.addPage();
+        pdf.addImage(canvas.toDataURL('image/jpeg', PDF_JPEG), 'JPEG', 0, 0, P.larg, P.alt, undefined, 'FAST');
+        pagina++;
+        _expPasso(2, 'ativo', 'Desenhando as páginas… ' + pagina);
+        await new Promise(ok => setTimeout(ok, 0));
+      }
+      _expPasso(2, 'ok', pagina + (pagina === 1 ? ' página' : ' páginas'));
+      _expPasso(3, 'ativo', 'Salvando o arquivo…');
+      pdf.save(_expDoc.nome + '.pdf');
+      _expPasso(3, 'ok', 'Procure na pasta de downloads do navegador.');
+      showToast('PDF gerado.');
+      return;
+    }
+
+    let y = 0;
+    while (y < altCss - 1) {
+      const corte = _expMelhorCorte(Math.min(y + pagCss, altCss), proibidos, y);
+      const alturaCss = Math.max(1, corte - y);
+      const escala = Math.min(PDF_ESCALA, Math.sqrt(PDF_MAX_PX / (largCss * alturaCss)));
+      const canvas = await window.html2canvas(d.body, {
+        scale: escala,
+        x: 0,
+        y: Math.round(y),
+        width: largCss,
+        height: Math.round(alturaCss),
+        windowWidth: largCss,
+        windowHeight: altCss,
+        backgroundColor: '#FFFFFF',
+        useCORS: true,
+        logging: false
+      });
+      if (pagina > 0) pdf.addPage();
+      /* JPEG, nao PNG: o PNG do jsPDF sairia com dezenas de MB para a mesma
+         pagina. Em 0.85 nao ha artefato visivel em texto preto sobre branco. */
+      pdf.addImage(canvas.toDataURL('image/jpeg', PDF_JPEG), 'JPEG', 0, P.topo, P.larg, alturaCss * mmPorCss, undefined, 'FAST');
+      pagina++;
+      _expPasso(2, 'ativo', 'Desenhando as páginas… ' + pagina);
+      y = corte;
+      await new Promise(ok => setTimeout(ok, 0));   // devolve a tela entre páginas
+      if (pagina > 60) throw new Error('O documento passou de 60 páginas.');
+    }
+
+    _expPasso(2, 'ok', pagina + (pagina === 1 ? ' página' : ' páginas'));
+    _expPasso(3, 'ativo', 'Salvando o arquivo…');
+    pdf.save(_expDoc.nome + '.pdf');
+    _expPasso(3, 'ok', 'Procure na pasta de downloads do navegador.');
+    showToast('PDF gerado.');
+  } catch (e) {
+    _expPasso(2, 'erro', 'Não deu para gerar o arquivo aqui.');
+    _expPasso(3, 'espera', 'Use uma das alternativas abaixo.');
+    _expAlerta((e && e.message ? e.message : 'Falha ao gerar o PDF.') + ' Você ainda pode usar a impressão, abrir em nova aba e usar Ctrl+P, ou baixar o HTML.');
+  } finally {
+    document.getElementById('exp-iframe')?.remove();
+  }
+}
+window.repetirPdf = _expGerarPdf;
+
 function exportarDocumentoPDF(doc) {
   _expDoc = doc;
   _expLimpar();
@@ -18484,7 +18680,7 @@ function exportarDocumentoPDF(doc) {
   document.getElementById('exp-arquivo').textContent = `${doc.nome}.pdf`;
   _expAlerta('');
   bd.classList.add('open');
-  _expImprimir();
+  _expGerarPdf();
 }
 window.exportarDocumentoPDF = exportarDocumentoPDF;
 
@@ -19383,7 +19579,10 @@ function imprimirProposta() {
   exportarDocumentoPDF({
     construir: auto => _htmlPropostaCompleta({ autoImprimir: auto }),
     nome: _ppNomeArquivo(),
-    rotulo: 'proposta'
+    rotulo: 'proposta',
+    /* A4 deitada, margem zero: cada .pp-slide ja tem 297x210mm. */
+    pagina: { larg: 297, alt: 210, topo: 0, base: 0, orientacao: 'landscape' },
+    seletorPaginas: '.pp-slide'
   });
 }
 window.imprimirProposta = imprimirProposta;

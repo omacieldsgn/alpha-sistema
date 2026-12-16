@@ -1,0 +1,3 @@
+# Bibliotecas de terceiros ficam byte a byte como vieram do npm: sem conversao
+# de fim de linha, para o arquivo continuar identico ao publicado.
+vendor/** -text
